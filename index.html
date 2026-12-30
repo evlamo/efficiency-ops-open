@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Loading</title>
+    <link rel="icon" href="data:," />
+  </head>
+  <body>
+    <!-- Shown until the program has loaded, which then replaces it. -->
+    <div id="root">
+      <main class="gate">
+        <p class="soft" role="status">Loading</p>
+        <noscript>This app needs JavaScript. Turn it on, then load the page again.</noscript>
+      </main>
+    </div>
+    <script type="module" src="/src/web/main.tsx"></script>
+  </body>
+</html>

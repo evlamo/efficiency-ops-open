@@ -1,0 +1,197 @@
+/* Quotes and invoices, on screen as they will print. Paper is white in dark mode too. */
+.paper {
+  color-scheme: light;
+  display: grid;
+  gap: 2rem;
+  max-width: 50rem;
+  padding: clamp(1.25rem, 5vw, 3.25rem);
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+.paper-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 1.25rem 2rem;
+}
+
+/* A long company name breaks into lines rather than pushing the number and dates below it. */
+.paper-head > :first-child {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.paper-head img {
+  max-width: 14rem;
+  max-height: 4rem;
+  margin-bottom: 0.5rem;
+}
+
+.paper-company {
+  font-size: var(--large);
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.paper-kind {
+  margin-bottom: 0.75rem;
+  color: var(--accent-text);
+  font-size: calc(var(--title) * 1.25);
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+/* The same columns on every quote and invoice, however long the amounts are. */
+.paper .table {
+  table-layout: fixed;
+}
+
+.paper .table th:nth-child(1) {
+  width: 54%;
+}
+
+.paper .table th:nth-child(2) {
+  width: 13%;
+}
+
+.paper .totals .total {
+  padding-top: 0.375rem;
+}
+
+.paper-meta {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 0.125rem 1rem;
+}
+
+.paper-meta dt {
+  color: var(--ink-soft);
+}
+
+.paper-foot {
+  max-width: none;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+  color: var(--ink-soft);
+}
+
+@media (min-width: 621px) {
+  .paper-head {
+    flex-wrap: nowrap;
+  }
+
+  .paper-head > :last-child {
+    flex: none;
+  }
+
+  .paper-head > :last-child {
+    text-align: right;
+  }
+
+  .paper-meta {
+    justify-content: end;
+  }
+}
+
+@media (max-width: 620px) {
+  .paper .table :is(th, td):nth-child(3) {
+    display: none;
+  }
+
+  .paper .table th:nth-child(1) {
+    width: 45%;
+  }
+
+  .paper .table th:nth-child(2) {
+    width: 25%;
+  }
+}
+
+@media print {
+  @page {
+    margin: 16mm;
+
+    /* Set by the quote or invoice on the page. */
+    @bottom-left {
+      color: var(--ink-soft);
+      content: var(--paper-name, "");
+      font-size: 9pt;
+    }
+
+    @bottom-right {
+      color: var(--ink-soft);
+      content: "Page " counter(page) " of " counter(pages);
+      font-size: 9pt;
+    }
+  }
+
+  :root {
+    color-scheme: light;
+  }
+
+  html {
+    background: none;
+    font-size: 11pt;
+  }
+
+  .app {
+    display: block;
+    min-height: 0;
+  }
+
+  .app > main {
+    padding: 0;
+  }
+
+  body :is(.menu.open, .menu, .top-bar, .demo-bar, .said, .skip) {
+    display: none;
+  }
+
+  /* On a page with a quote or invoice, only that is printed. */
+  main:has(.paper) :not(.paper, .paper *, :has(.paper)) {
+    display: none;
+  }
+
+  .page,
+  .stack,
+  .columns {
+    display: block;
+    max-width: none;
+  }
+
+  /* Not a grid: a table inside one is measured before it is split over pages, and the
+     totals would land on its last line. */
+  .paper {
+    display: block;
+    max-width: none;
+    /* A hair of room, or the edge of the page shaves the last digit of every amount. */
+    padding: 0 0.5mm;
+    border: 0;
+    box-shadow: none;
+  }
+
+  .paper > * + * {
+    margin-top: 2rem;
+  }
+
+  .paper tr,
+  .totals {
+    break-inside: avoid;
+  }
+
+  .paper .table :is(th, td):nth-child(3) {
+    display: table-cell;
+  }
+
+  .paper .table th:nth-child(1) {
+    width: 55%;
+  }
+
+  .paper .table th:nth-child(2) {
+    width: 12%;
+  }
+}

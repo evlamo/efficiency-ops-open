@@ -1,0 +1,43 @@
+{
+  "name": "efficiency-ops",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Small business tools where you switch on only the parts you need, and the parts work together.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=24.12"
+  },
+  "scripts": {
+    "prestart": "npm install --include=dev --no-audit --no-fund && npm run build:app",
+    "start": "node --env-file-if-exists=.env src/server/main.ts",
+    "demo": "npm run build:demo && vite preview --mode demo --port 4360 --strictPort",
+    "dev": "vite --mode demo --port 4360 --strictPort",
+    "backup": "node --env-file-if-exists=.env src/server/main.ts backup",
+    "restore": "node --env-file-if-exists=.env src/server/main.ts restore",
+    "reset-link": "node --env-file-if-exists=.env src/server/main.ts reset-link",
+    "add-company": "node --env-file-if-exists=.env src/server/main.ts add-company",
+    "build:app": "vite build --mode server",
+    "build:demo": "vite build --mode demo",
+    "format": "biome check --write .",
+    "lint": "biome check --error-on-warnings .",
+    "types": "tsc",
+    "test": "node --test --test-timeout=20000 \"tests/*.test.ts\" \"src/**/*.test.ts\"",
+    "test:browser": "playwright test",
+    "check": "npm run lint && npm run types && npm run build:app && npm run build:demo && npm test && npm run test:browser"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@biomejs/biome": "^2.6.12",
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^24.19.5",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "lucide-react": "^1.96.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}

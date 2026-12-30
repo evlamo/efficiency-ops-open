@@ -1,0 +1,88 @@
+/* Layout only: seven days side by side, or one day when there is no room for seven. */
+.table.week {
+  table-layout: fixed;
+}
+
+.table.week :is(th, td) {
+  overflow-wrap: anywhere;
+}
+
+.table.week :is(th, td) + :is(th, td) {
+  padding-inline: 0.375rem;
+}
+
+.table.week tbody th {
+  padding: 0.625rem 0;
+  color: var(--ink);
+  font-size: var(--body);
+  vertical-align: top;
+}
+
+.table.week tbody tr:last-child > :is(th, td) {
+  border-bottom: 0;
+}
+
+.week .visits {
+  display: grid;
+  gap: 0.625rem;
+}
+
+.week .visits a {
+  display: grid;
+  color: inherit;
+  font-size: var(--small);
+  text-decoration: none;
+}
+
+.week .visits strong {
+  font-weight: 550;
+}
+
+/* The end always goes under the start, so every visit reads the same way. */
+.week .visits strong .whole:last-child {
+  display: block;
+}
+
+/* A word too long for a day still breaks. */
+.week .visits a > .soft .whole {
+  display: inline-block;
+  max-width: 100%;
+  white-space: normal;
+}
+
+.week .visits a:hover strong {
+  text-decoration: underline;
+}
+
+.week .none,
+.week-days {
+  display: none;
+}
+
+@media (max-width: 1080px) {
+  .week-days {
+    display: block;
+  }
+
+  .week-days .tabs {
+    gap: 0;
+  }
+
+  .week-days .tabs a {
+    flex: 1;
+    justify-content: center;
+    padding: 0.25rem;
+    text-align: center;
+    white-space: normal;
+    /* Wider than any phone, so the number always goes under the name of the day. */
+    word-spacing: 100vw;
+  }
+
+  .week :is(.none, .visits strong .whole:last-child) {
+    display: inline;
+  }
+
+  .table.week .other-day {
+    display: none;
+  }
+}

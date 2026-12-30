@@ -1,0 +1,8 @@
+import { defineModule } from "../../core/contract.ts";
+import { actions } from "./actions.ts";
+import { lists, on } from "./links.ts";
+import { queries } from "./queries.ts";
+import { sample } from "./sample.ts";
+import { pipeline } from "./schema.ts";
+
+export default defineModule({ schema: pipeline, queries, actions, lists, on, sample });

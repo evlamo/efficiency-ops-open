@@ -1,0 +1,8 @@
+/* Layout only: every week is its own list, so equal room for the hours keeps the boxes in one line. */
+@media (min-width: 621px) {
+  .approve-hours {
+    display: inline-block;
+    min-width: 5.5rem;
+    text-align: end;
+  }
+}

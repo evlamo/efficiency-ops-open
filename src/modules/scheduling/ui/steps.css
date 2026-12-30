@@ -1,0 +1,7 @@
+/* Layout only: three equal places on a phone, so nothing moves when the way to today appears. */
+@media (max-width: 620px) {
+  .page > .actions.steps {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+  }
+}

@@ -1,0 +1,4 @@
+/* The job gets a line of its own, so that From and Until stay side by side. */
+.book-visit .fields > :first-child {
+  grid-column: 1 / -1;
+}
