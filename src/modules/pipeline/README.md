@@ -18,6 +18,7 @@ The spreadsheet of leads, quotes copied from the last one, and typing the job in
 
 - **Field workers do not see deals.** A deal can only be assigned to someone who can open deals. When that person leaves or changes role, everyone in the office sees the open deal on Today until it has someone new.
 - **A big discount needs approval.** The limit is 10% until you change it in the settings. An owner can send any discount without asking.
+- **A sent quote keeps its title and customer details.** It also keeps the company name, address, phone, email, currency, tax name and terms. The logo is current. Edit the quote and mark it as sent again to use new details. When you update from 0.1.0, missing details come from the records on the day of the update.
 - **A changed quote starts over.** It has to be sent again, and an earlier decision about its discount no longer counts. The same goes for a deal that moves to another customer.
 - **The customer is fixed once the quote is sent.** Change the quote first to move the deal to another customer. Once a deal has a job, neither its customer nor its billing can change.
 - **The tax rate stays as quoted,** even if the company's rate changes later. Saving the quote again uses the new rate.

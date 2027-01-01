@@ -54,7 +54,12 @@ export function buildSample({ modules, storage, now, timeZone }: SampleOptions):
     const [moduleId = "", action = ""] = step.run.split(".");
     const who = { companyId: SAMPLE_COMPANY_ID, personId: step.by };
     try {
-      engine.run(who, moduleId, action, step.input);
+      const query = action === "sendQuote" ? "deal" : action === "sendInvoice" ? "invoice" : null;
+      const seen = query
+        ? (engine.run(who, moduleId, query, { id: step.input.id }) as { review: string })
+        : null;
+      const input = seen ? { review: seen.review, ...step.input } : step.input;
+      engine.run(who, moduleId, action, input, undefined, step.by, sampleCompany.company.currency);
     } catch (error) {
       const about = `Sample step "${step.run}" by ${step.by} on ${step.day}`;
       throw new Error(`${about} failed: ${error}`, { cause: error });

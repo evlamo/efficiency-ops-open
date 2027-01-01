@@ -1,8 +1,10 @@
 import { formatDay } from "../../core/days.ts";
 import { id, list, money, optional, ref, text, version } from "../../core/fields.ts";
 import { formatMoney } from "../../core/money.ts";
-import { refuse } from "../../core/refusal.ts";
-import { draftDetails, fullInvoice, unbilledLines } from "./queries.ts";
+import { Refusal, refuse } from "../../core/refusal.ts";
+import { reviewAgain, reviewField, reviewOf, senderOf } from "../../core/sender.ts";
+import { checkCurrency } from "./currency.ts";
+import { draftDetails, fullInvoice, unbilledLines, untaxedCents } from "./queries.ts";
 import { brokenWork, taxRateFor, toLine, workOn } from "./rules.ts";
 import {
   type Invoice,
@@ -14,7 +16,11 @@ import {
 
 const refTo = (invoiceId: string) => `invoices/${invoiceId}`;
 const which = { id: id("Invoice"), version: version() };
-const workInput = list("Work to bill", { ref: id("Work") }, { max: 200 });
+const workInput = list(
+  "Work to bill",
+  { ref: id("Work"), shownCents: money("Price before tax", { max: Number.MAX_SAFE_INTEGER }) },
+  { max: 200 },
+);
 
 function getDraft(ctx: InvoicesCtx, invoiceId: string): Invoice {
   const invoice = ctx.tables.invoices.get(invoiceId);
@@ -25,8 +31,23 @@ function getDraft(ctx: InvoicesCtx, invoiceId: string): Invoice {
 }
 
 /** The lines for the chosen work. Prices come from the modules, never from the browser. */
-function linesFor(ctx: InvoicesCtx, customerId: string, work: readonly { ref: string }[]) {
+function linesFor(
+  ctx: InvoicesCtx,
+  customerId: string,
+  work: readonly { ref: string; shownCents: number }[],
+) {
   const offered = Map.groupBy(unbilledLines(ctx, customerId), (line) => line.ref);
+  for (const { ref, shownCents } of work) {
+    const lines = offered.get(ref);
+    if (lines && untaxedCents(lines) !== shownCents) {
+      throw new Refusal(
+        "conflict",
+        "A price changed. Nothing was saved. Check the amounts before billing.",
+        {},
+        { isStale: true },
+      );
+    }
+  }
   return [...new Set(work.map((item) => item.ref))].flatMap((workRef) => {
     const lines = offered.get(workRef);
     if (lines) return lines.map(toLine);
@@ -65,6 +86,7 @@ export const actions = {
         refuse("conflict", "This job belongs to another customer.");
       }
       const lines = linesFor(ctx, customerId, work);
+      checkCurrency(ctx, lines);
       assertOneTaxRate(ctx, lines);
       const invoice = ctx.tables.invoices.add({
         customerId,
@@ -82,6 +104,7 @@ export const actions = {
         taxName: "",
         taxPercent: 0,
         terms: "",
+        ...senderOf(ctx.company),
       });
       claim(ctx, invoice.id, invoice.lines);
       ctx.history(refTo(invoice.id), `Started an invoice for ${customer.name}`);
@@ -97,6 +120,7 @@ export const actions = {
       const added = linesFor(ctx, draft.customerId, input.work);
       const lines = [...draft.lines, ...added];
       if (lines.length > 200) refuse("conflict", "An invoice can have at most 200 lines.");
+      checkCurrency(ctx, lines);
       assertOneTaxRate(ctx, lines);
       ctx.tables.invoices.change(input.id, { lines }, input.version);
       claim(ctx, input.id, added);
@@ -112,9 +136,11 @@ export const actions = {
       ctx.tables.invoices.get(invoiceId, seen);
       const work = new Map(draft.lines.map((line) => [line.workRef, line]));
       const lines = values.lines.map((line) => {
-        if (line.workRef === null) return { ...line, jobId: null, taxPercent: null };
+        if (line.workRef === null) return { ...line, jobId: null, taxPercent: null, day: null };
         const from = work.get(line.workRef);
-        if (from) return { ...line, jobId: from.jobId, taxPercent: from.taxPercent };
+        // A draft of an older version has no day on its lines.
+        const { jobId = null, taxPercent = null, day = null } = from ?? {};
+        if (from) return { ...line, jobId, taxPercent, day };
         return refuse("conflict", "Add work from the list of unbilled work, not by hand.");
       });
       const broken = brokenWork(draft.lines, lines);
@@ -124,11 +150,12 @@ export const actions = {
           lines: `The lines from ${title} must be billed together. Remove all of them, or press Cancel to get the missing one back.`,
         });
       }
+      checkCurrency(ctx, lines);
       assertOneTaxRate(ctx, lines);
-      ctx.tables.invoices.change(invoiceId, { ...values, lines }, seen);
       const kept = new Set(workOn(lines));
       const freed = workOn(draft.lines).filter((workRef) => !kept.has(workRef));
       ctx.claims.release(refTo(invoiceId), freed);
+      ctx.tables.invoices.change(invoiceId, { ...values, lines }, seen);
       ctx.history(refTo(invoiceId), "Changed the draft");
     },
   }),
@@ -147,19 +174,19 @@ export const actions = {
 
   sendInvoice: invoices.action({
     permission: "edit",
-    input: { ...which, totalCents: money("Total shown", { min: 0 }) },
+    input: { ...which, review: reviewField, totalCents: money("Total shown", { min: 0 }) },
     run(ctx, input) {
       const draft = getDraft(ctx, input.id);
-      ctx.tables.invoices.get(input.id, input.version);
+      checkCurrency(ctx, draft.lines);
+      if (draft.version !== input.version) reviewAgain("invoice");
       if (draft.lines.length === 0) refuse("conflict", "Add at least one line first.");
       const { balance } = fullInvoice(ctx, input.id);
+      if (balance.totalCents !== input.totalCents) {
+        reviewAgain("invoice", formatMoney(balance.totalCents, ctx.company.currency));
+      }
+      if (reviewOf(ctx, draft, ctx.settings.terms) !== input.review) reviewAgain("invoice");
       assertOneTaxRate(ctx, draft.lines);
       if (balance.totalCents <= 0) refuse("conflict", "The total has to be more than zero.");
-      // A draft has the tax rate of today, which can change without the draft changing.
-      if (balance.totalCents !== input.totalCents) {
-        const now = formatMoney(balance.totalCents, ctx.company.currency);
-        ctx.outOfDate(refTo(input.id), `The total is now ${now}.`);
-      }
       const number = `INV-${ctx.nextNumber("invoices", 1001)}`;
       const details = draftDetails(ctx, draft, ctx.base.customer(draft.customerId));
       ctx.tables.invoices.change(input.id, { ...details, state: "sent", number }, input.version);
@@ -173,12 +200,12 @@ export const actions = {
     permission: "edit",
     input: { ...paymentInput, ...which },
     run(ctx, { id: invoiceId, version: seen, ...payment }) {
-      const { balance, state, sentOn } = fullInvoice(ctx, invoiceId);
+      const { balance, state, sentOn, currency } = fullInvoice(ctx, invoiceId);
       if (state !== "sent") refuse("conflict", "Only a sent invoice can be paid.");
       if (balance.owedCents === 0) refuse("conflict", "This invoice is already paid.");
       // A payment changes what is owed, so it counts as a change of the invoice.
       ctx.tables.invoices.change(invoiceId, {}, seen);
-      const shown = (cents: number) => formatMoney(cents, ctx.company.currency);
+      const shown = (cents: number) => formatMoney(cents, currency);
       if (payment.amountCents > balance.owedCents) {
         refuse("invalid", "Some fields need another look.", {
           amountCents: `Only ${shown(balance.owedCents)} is still owed.`,
@@ -212,7 +239,7 @@ export const actions = {
       if (undoes !== null || ctx.tables.payments.list({ undoes: input.id }).length > 0) {
         refuse("conflict", "This payment was already undone.");
       }
-      ctx.tables.invoices.change(invoiceId, {}, input.version);
+      const { currency } = ctx.tables.invoices.change(invoiceId, {}, input.version);
       ctx.tables.payments.add({
         invoiceId,
         method,
@@ -221,7 +248,7 @@ export const actions = {
         note: input.reason,
         undoes: input.id,
       });
-      const amount = formatMoney(amountCents, ctx.company.currency);
+      const amount = formatMoney(amountCents, currency);
       ctx.history(refTo(invoiceId), `Undid the payment of ${amount}: ${input.reason}`);
     },
   }),

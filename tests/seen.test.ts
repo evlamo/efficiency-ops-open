@@ -92,7 +92,9 @@ describe("what the person had on screen", () => {
         );
         const example = { ...exampleInput(input, row.id), ...Object.fromEntries(kept) };
         const old = outOfDate({ ...example, values: row.settings });
-        const answer = attempt(() => engine.run(owner, moduleId, name, old));
+        const answer = attempt(() =>
+          engine.run(owner, moduleId, name, old, undefined, undefined, "USD"),
+        );
         assert.ok("refusal" in answer, `${path} accepted a version that is not there`);
         if (answer.refusal.about.isStale) refusedAsOld.add(path);
       }

@@ -12,6 +12,7 @@ export function addRequest(
   const request = ctx.tables.requests.add({
     sums: [],
     ...ask,
+    currency: ctx.company.currency,
     askedBy: ctx.person.id,
     askedOn: ctx.today,
     state: "waiting",

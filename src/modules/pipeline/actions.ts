@@ -2,7 +2,8 @@ import { addDays, formatDay } from "../../core/days.ts";
 import { id, text, version } from "../../core/fields.ts";
 import { formatHundredths, formatMoney } from "../../core/money.ts";
 import { refuse } from "../../core/refusal.ts";
-import { canLookAfter, sendStepFor } from "./queries.ts";
+import { reviewAgain, reviewField, reviewOf } from "../../core/sender.ts";
+import { canLookAfter, quoteDetails, sendStepFor } from "./queries.ts";
 import { discountCents, isOpen, sumsOf, totalOf } from "./rules.ts";
 import { type Deal, dealInput, type PipelineCtx, pipeline, quoteInput } from "./schema.ts";
 
@@ -49,6 +50,7 @@ export const actions = {
         closedOn: null,
         lostReason: "",
         jobId: null,
+        ...quoteDetails(ctx, input),
       });
       ctx.history(refTo(deal), "Added the deal");
       return { id: deal.id };
@@ -85,6 +87,7 @@ export const actions = {
 
   saveQuote: pipeline.action({
     permission: "edit",
+    newDraft: true,
     input: { ...quoteInput, id: id("Deal"), version: version() },
     run(ctx, { id: dealId, version: seen, ...quote }) {
       const before = getOpen(ctx, dealId);
@@ -95,7 +98,14 @@ export const actions = {
       withdrawApproval(ctx, before, "The quote was changed");
       const deal = ctx.tables.deals.change(
         dealId,
-        { ...quote, stage: "new", discountState: "none", taxPercent: ctx.company.taxPercent },
+        {
+          ...quote,
+          stage: "new",
+          sentOn: null,
+          validUntil: null,
+          discountState: "none",
+          taxPercent: ctx.company.taxPercent,
+        },
         seen,
       );
       const total = formatMoney(totalOf(deal).totalCents, ctx.company.currency);
@@ -132,19 +142,28 @@ export const actions = {
 
   sendQuote: pipeline.action({
     permission: "edit",
-    input: { id: id("Deal"), version: version() },
+    input: { ...which, review: reviewField },
     run(ctx, input) {
       const deal = getOpen(ctx, input.id);
       const step = sendStepFor(ctx, deal);
       if (step === "write") refuse("conflict", "Add at least one line to the quote first.");
       if (step === "sent") refuse("conflict", "This quote was already sent.");
+      const review = reviewOf(ctx, deal, ctx.settings.quoteTerms, ctx.settings.quoteDays);
+      if (deal.version !== input.version || input.review !== review) reviewAgain("quote");
       if (step !== "ready") refuse("conflict", "This discount needs approval first.");
       withdrawApproval(ctx, deal, "An owner sent the quote");
       const quoteNumber = deal.quoteNumber || `Q-${ctx.nextNumber("quotes", 1001)}`;
       const validUntil = addDays(ctx.today, ctx.settings.quoteDays);
       ctx.tables.deals.change(
         deal.id,
-        { stage: "quoted", quoteNumber, sentOn: ctx.today, validUntil, discountState: "none" },
+        {
+          stage: "quoted",
+          quoteNumber,
+          sentOn: ctx.today,
+          validUntil,
+          discountState: "none",
+          ...quoteDetails(ctx, deal),
+        },
         input.version,
       );
       ctx.history(

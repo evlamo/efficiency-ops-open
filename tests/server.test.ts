@@ -2,19 +2,22 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { connect } from "node:net";
+import { createServer } from "node:http";
+import { type AddressInfo, connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { type TestContext, test } from "node:test";
-import { createEngine } from "../src/core/engine.ts";
+import { createEngine, type Engine } from "../src/core/engine.ts";
 import { buildSample } from "../src/core/sample.ts";
+import type { Account } from "../src/server/account.ts";
 import type { Config } from "../src/server/config.ts";
 import { readConfig } from "../src/server/config.ts";
 import { backUp, openData } from "../src/server/data.ts";
 import type { AppFile } from "../src/server/files.ts";
+import { createHandler } from "../src/server/http.ts";
 import { networkOf } from "../src/server/limiter.ts";
-import { createLogins } from "../src/server/logins.ts";
+import { createLogins, type Logins } from "../src/server/logins.ts";
 import { startServer } from "../src/server/server.ts";
 import { exampleInput, namesRecord, operations } from "./operations.ts";
 import { allModules } from "./support.ts";
@@ -44,7 +47,7 @@ function browserAt(url: string, headers: Record<string, string> = {}) {
     const response = await fetch(`${url}/api/${path}`, {
       method: "POST",
       headers: { "content-type": "application/json", cookie, ...headers },
-      body: JSON.stringify({ input, receiptKey }),
+      body: JSON.stringify({ input, receiptKey, shownCurrency: "USD" }),
     });
     const set = response.headers.get("set-cookie") ?? "";
     if (set) cookie = set.split(";")[0] ?? "";
@@ -69,6 +72,24 @@ async function running(t: TestContext, change: Partial<Config> = {}) {
   };
   const browser = (headers?: Record<string, string>) => browserAt(url, headers);
   return { url, account, folder, wait, browser, close };
+}
+
+/** The answers of the server when the engine does what the test wants. */
+async function serve(engine: Pick<Engine, "run">) {
+  const server = createServer(
+    createHandler({
+      engine: engine as Engine,
+      account: {} as Account,
+      logins: {
+        findSession: () => ({ companyId: "acme", personId: "olive" }),
+      } as unknown as Logins,
+      files,
+      config: readConfig({}),
+    }),
+  );
+  await once(server.listen(0, "127.0.0.1"), "listening");
+  const { port } = server.address() as AddressInfo;
+  return { url: `http://127.0.0.1:${port}`, close: () => void server.close() };
 }
 
 /** A server with a company, its owner signed in, and every module on. */
@@ -147,6 +168,27 @@ test("guessing gets slower, also when many tries arrive at once, and stops slowi
   assert.equal((await right()).status, 429);
   wait(2 * HOUR);
   assert.equal((await right()).status, 200);
+});
+
+test("a page that reads by itself does not keep anyone signed in", async (t) => {
+  const { owner, browser, wait } = await withCompany(t);
+  const { cookie } = await owner("account/signIn", OWNER);
+  const byItself = browser({ cookie: cookie.split(";")[0] ?? "", "x-background": "1" });
+  for (let hour = 0; hour < 11; hour += 1) {
+    wait(HOUR);
+    assert.equal((await byItself("base/start")).status, 200);
+    assert.notEqual((await byItself("account/state")).body.personId, null);
+  }
+  // What a person does in between counts as before.
+  assert.equal((await owner("base/start")).status, 200);
+  for (let hour = 0; hour < 11; hour += 1) {
+    wait(HOUR);
+    assert.equal((await byItself("base/start")).status, 200);
+  }
+  wait(1.1 * HOUR);
+  assert.equal((await byItself("base/start")).status, 401);
+  assert.equal((await byItself("account/state")).body.personId, null);
+  assert.equal((await owner("base/start")).status, 401);
 });
 
 test("a session ends after 12 quiet hours, after 14 days, and on signing out", async (t) => {
@@ -228,6 +270,25 @@ test("someone who loses access is out at once", async (t) => {
   assert.equal((await browser("base/start")).status, 401);
   const signIn = await browser("account/signIn", { email: person.email, password: PASSWORD });
   assert.equal(signIn.status, 400);
+});
+
+test("access that comes back needs the password again, and an open link stays dead", async (t) => {
+  const { owner, hire } = await withCompany(t);
+  const { browser, id } = await hire("field", "finn@example.com");
+  const person = { id, name: "Finn", email: "finn@example.com", role: "field" };
+  const { body: token } = await owner("account/makeLink", { id });
+  const office = await hire("manager", "mina@example.com");
+  await owner("base/editPerson", { ...person, version: 1, active: false });
+  await owner("base/editPerson", { ...person, version: 2, active: true });
+  assert.equal((await browser("base/start")).status, 401);
+  assert.equal((await browser("account/openLink", { token })).status, 404);
+  const signIn = await browser("account/signIn", { email: person.email, password: PASSWORD });
+  assert.equal(signIn.status, 200);
+
+  // Only turning access off or on does it, and only for this person.
+  await owner("base/editPerson", { ...person, name: "Finn Field", version: 3, active: true });
+  assert.equal((await browser("base/start")).status, 200);
+  assert.equal((await office.browser("base/start")).status, 200);
 });
 
 test("a new password signs the person out everywhere else", async (t) => {
@@ -352,6 +413,82 @@ test("other websites, other kinds of requests and odd ones are refused", async (
   }
 });
 
+test("every answer carries the headers that protect the page", async (t) => {
+  const { url } = await running(t);
+  const secure = await running(t, { publicUrl: "https://ops.example.com" });
+  for (const path of ["/", "/assets/a.js", "/nothing", "/api/base/start"]) {
+    const { headers } = await fetch(url + path);
+    const policy = headers.get("content-security-policy") ?? "";
+    assert.match(policy, /default-src 'none'; script-src 'self';/, path);
+    assert.match(policy, /frame-ancestors 'none'/, path);
+    assert.equal(headers.get("x-content-type-options"), "nosniff", path);
+    assert.equal(headers.get("referrer-policy"), "no-referrer", path);
+    assert.equal(headers.get("cross-origin-opener-policy"), "same-origin", path);
+    assert.equal(headers.get("strict-transport-security"), null, path);
+  }
+  assert.match(
+    (await fetch(secure.url)).headers.get("strict-transport-security") ?? "",
+    /max-age=/,
+  );
+});
+
+/** Wrong passwords for many people, each try with its own headers. Returns the last status. */
+async function guess(server: Awaited<ReturnType<typeof running>>, from: (index: number) => string) {
+  let status = 0;
+  for (let index = 0; index < 32; index += 1) {
+    const visitor = server.browser({ "x-forwarded-for": from(index) });
+    const input = { email: `person${index}@example.com`, password: PASSWORD };
+    status = (await visitor("account/signIn", input)).status;
+  }
+  return status;
+}
+
+// Both tests make the real server do a full password check even for each unknown name.
+// Keep the checks sequential and at production strength, including on a busy machine.
+const proxyTime = { timeout: 60_000 };
+
+test(
+  "behind a proxy only the address that the proxy saw counts, not what the visitor made up",
+  proxyTime,
+  async (t) => {
+    const behind = await withCompany(t, { trustProxy: true });
+    assert.equal(await guess(behind, (index) => `10.0.0.${index}, 203.0.113.9`), 429);
+    const elsewhere = behind.browser({ "x-forwarded-for": "203.0.113.9, 198.51.100.7" });
+    assert.equal((await elsewhere("account/signIn", OWNER)).status, 200);
+  },
+);
+
+test("without TRUST_PROXY nobody can name their own address", proxyTime, async (t) => {
+  assert.equal(readConfig({}).trustProxy, false);
+  assert.equal(readConfig({ TRUST_PROXY: "1" }).trustProxy, true);
+  const open = await withCompany(t);
+  assert.equal(await guess(open, (index) => `203.0.113.${index}`), 429);
+});
+
+test("a company name with code in it stays text in the browser tab", async (t) => {
+  const { owner, url } = await withCompany(t);
+  const { body } = await owner("base/start");
+  const name = '</title><script>alert("x")</script>&amp;';
+  const saved = await owner("base/saveCompany", { ...body.company, name });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  const page = await (await fetch(url)).text();
+  assert.doesNotMatch(page, /<script/);
+  const shown = "&lt;/title>&lt;script>alert(&quot;x&quot;)&lt;/script>&amp;amp;";
+  assert.ok(page.includes(`<title>${shown}</title>`), page);
+});
+
+test("the data file itself refuses to change or remove a line of the history", async (t) => {
+  const { folder } = await withCompany(t);
+  const { db } = openData(folder, allModules);
+  t.after(() => db.close());
+  const count = () => db.prepare("SELECT count(*) AS lines FROM base_history").get()?.lines;
+  const before = count();
+  assert.ok(Number(before) > 0);
+  assert.throws(() => db.exec("UPDATE base_history SET text = 'x'"), /History cannot be changed/);
+  assert.throws(() => db.exec("DELETE FROM base_history"), /History cannot be deleted/);
+  assert.equal(count(), before);
+});
+
 test("the same request sent twice is done once", async (t) => {
   const { owner } = await withCompany(t);
   const add = () => owner("base/addCustomer", { name: "Once" }, "receipt-key-0001");
@@ -397,6 +534,48 @@ test("a copy made while running opens as a working company", async (t) => {
   assert.equal((await visitor("account/signIn", OWNER)).status, 200);
   const names = (await visitor("base/customers")).body.map(({ name }: { name: string }) => name);
   assert.deepEqual(names, ["In the copy"]);
+});
+
+/** What SQLite says when there is no room left. */
+const noRoom = () => Object.assign(new Error("database or disk is full"), { errcode: 13 });
+
+test("a backup that cannot open its file names a full disk as one possible cause", (t) => {
+  const folder = dataFolder(t);
+  const db = {
+    prepare() {
+      throw new Error("unable to open database file");
+    },
+  } as unknown as DatabaseSync;
+  assert.throws(() => backUp(db, folder), /disk may be full.*unable to open database file/);
+  assert.deepEqual(readdirSync(join(folder, "backups")), []);
+});
+
+test("a copy that does not fit leaves no file behind, and says that the disk is full", (t) => {
+  const folder = dataFolder(t);
+  const write = (file: string) => {
+    writeFileSync(file, "");
+    throw noRoom();
+  };
+  const db = { prepare: () => ({ run: write }) } as unknown as DatabaseSync;
+  assert.throws(
+    () => backUp(db, folder),
+    /^Error: The disk is full, so no copy was made\. Make room/,
+  );
+  assert.deepEqual(readdirSync(join(folder, "backups")), []);
+});
+
+test("a save that does not fit says that the disk is full", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const { url, close } = await serve({
+    run: () => {
+      throw noRoom();
+    },
+  });
+  t.after(close);
+  const { status, body } = await browserAt(url, { cookie: "session=any" })("base/addCustomer");
+  assert.equal(status, 507);
+  assert.match(body.message, /^The disk of the server is full, so nothing was saved\./);
+  assert.equal(body.kind, "full");
 });
 
 test("a file from an older version gets new fields and modules, after a copy", async (t) => {

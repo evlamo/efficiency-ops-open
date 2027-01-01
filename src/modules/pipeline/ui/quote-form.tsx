@@ -53,6 +53,8 @@ export function QuoteForm({ id }: PageProps) {
             {deal.stage === "quoted" && (
               <Notice tone="warn">
                 This quote was already sent. If you change it, you will need to send it again.
+                {deal.currency !== company.currency &&
+                  ` It was sent in ${deal.currency}. This revision uses ${company.currency}. Check the amounts. They are not converted.`}
               </Notice>
             )}
             <Form

@@ -45,7 +45,7 @@ function ChooseCustomer() {
                 {ready.length > 0 ? (
                   <Customers of={ready} />
                 ) : (
-                  <Empty>All finished work is on an invoice.</Empty>
+                  <Empty>No work is ready to bill in this currency.</Empty>
                 )}
               </Section>
               {others.length > 0 && (
@@ -107,10 +107,11 @@ function ChooseWork({ customerId, jobId }: ChooseWorkProps) {
 function Choose({ customerId, jobId, work }: ChooseWorkProps & { work: Work[] }) {
   const add = invoicesApi.useAction("addInvoice", "Draft created");
   const [chosen, setChosen] = useState(() =>
-    work.filter((item) => !jobId || item.jobId === jobId).map(({ ref }) => ref),
+    work.filter((item) => !item.blocked && (!jobId || item.jobId === jobId)).map(({ ref }) => ref),
   );
-  const cents = sum(work.filter(({ ref }) => chosen.includes(ref)).map((item) => item.cents));
-  const isEmpty = chosen.length === 0;
+  const selected = work.filter(({ ref, blocked }) => !blocked && chosen.includes(ref));
+  const cents = sum(selected.map((item) => item.cents));
+  const isEmpty = selected.length === 0;
   return (
     <>
       {work.length > 0 ? (
@@ -125,7 +126,11 @@ function Choose({ customerId, jobId, work }: ChooseWorkProps & { work: Work[] })
         <ActionButton
           look="main"
           action={add}
-          input={{ customerId, jobId, work: chosen.map((ref) => ({ ref })) }}
+          input={{
+            customerId,
+            jobId,
+            work: selected.map(({ ref, cents }) => ({ ref, shownCents: cents })),
+          }}
           onDone={({ id }) => goInstead(isEmpty ? `invoices/${id}/edit` : `invoices/${id}`)}
         >
           {isEmpty ? (

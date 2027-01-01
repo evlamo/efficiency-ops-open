@@ -26,6 +26,13 @@ export function addDays(day: Day, count: number): Day {
   return new Date(toUtc(day).getTime() + count * MS_PER_DAY).toISOString().slice(0, 10);
 }
 
+/** The same day in another year. 29 February becomes the 28th where there is none. */
+export function addYears(day: Day, count: number): Day {
+  const year = String(Number(day.slice(0, 4)) + count).padStart(4, "0");
+  const moved = `${year}${day.slice(4)}`;
+  return isDay(moved) ? moved : `${year}-02-28`;
+}
+
 /** How many days from the first day to the second. Negative when the second is earlier. */
 export function daysBetween(from: Day, to: Day): number {
   return Math.round((toUtc(to).getTime() - toUtc(from).getTime()) / MS_PER_DAY);
@@ -93,13 +100,14 @@ export function timeRepeats(day: Day, time: string, timeZone: string): boolean {
 }
 
 export function formatDay(day: Day, withYear = false): string {
-  return new Intl.DateTimeFormat("en-US", {
+  const shown = new Intl.DateTimeFormat("en-US", {
     timeZone: "UTC",
     weekday: withYear ? undefined : "short",
     month: "short",
     day: "numeric",
-    year: withYear ? "numeric" : undefined,
   }).format(toUtc(day));
+  // The browser would write the year 0026 as 26, which looks right and is not.
+  return withYear ? `${shown}, ${day.slice(0, 4)}` : shown;
 }
 
 /** "14:30" as "2:30 PM". */

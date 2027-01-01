@@ -1,6 +1,6 @@
 /** Why a request was turned down. The server maps each kind to a status code. */
 export type RefusalKind =
-  "invalid" | "signedOut" | "forbidden" | "missing" | "conflict" | "tooMany";
+  "invalid" | "signedOut" | "forbidden" | "missing" | "conflict" | "tooMany" | "full";
 
 /** What a screen can do with a refusal, besides showing its words. */
 export interface RefusalAbout {

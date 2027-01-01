@@ -34,7 +34,7 @@ const costFacts = {
     hint: "Printed on the invoice if you charge the customer.",
   }),
   paidTo: optionalText("Where did you buy it?", { max: 80 }),
-  day: day("Date on the receipt"),
+  day: day("Date on the receipt", { yearsBack: 1 }),
   amountCents: money("Amount", {
     min: 1,
     max: 100_000_00,

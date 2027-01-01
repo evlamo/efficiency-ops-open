@@ -33,7 +33,13 @@ export interface Client {
     input: unknown,
     receiptKey?: string,
     shownTo?: string,
+    shownCurrency?: string,
   ): Promise<unknown>;
+  /**
+   * For a page that stays open: the same question, but nobody asked it, so it does not keep anyone
+   * signed in. Left out where nothing changes without the page knowing, such as in the demo.
+   */
+  readByItself?(moduleId: string, name: string, input: unknown): Promise<unknown>;
   /**
    * Tells when someone else may have changed something, such as in another tab. "atOnce" means that
    * the screen has to follow now, because this person changed who is looking or was signed out.

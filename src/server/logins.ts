@@ -76,6 +76,16 @@ export function createLogins(db: DatabaseSync, clock: () => Date) {
     run("DELETE FROM server_sessions WHERE companyId = ? AND personId = ?", companyId, personId);
   }
 
+  /** Otherwise an old session or link would work again on the day the access comes back. */
+  function endWithoutAccess(): void {
+    for (const table of ["server_sessions", "server_links"]) {
+      run(`DELETE FROM ${table} WHERE (companyId, personId) IN
+           (SELECT companyId, id FROM base_people WHERE active = 0)`);
+    }
+  }
+  // Version 0.1.0 left them.
+  endWithoutAccess();
+
   const link = (token: string) =>
     get<Who>(
       "SELECT companyId, personId FROM server_links WHERE token = ? AND endsAt > ?",
@@ -95,6 +105,7 @@ export function createLogins(db: DatabaseSync, clock: () => Date) {
   }
 
   return {
+    endWithoutAccess,
     peopleWith,
     personFor,
     prepare,
@@ -125,7 +136,8 @@ export function createLogins(db: DatabaseSync, clock: () => Date) {
       return token;
     },
 
-    findSession(token: string): Who | null {
+    /** "isUse" is false for what a page reads by itself, so an open page keeps nobody signed in. */
+    findSession(token: string, isUse = true): Who | null {
       const hash = hashToken(token);
       const session = get<Who & { seenAt: number }>(
         `SELECT companyId, personId, seenAt FROM server_sessions
@@ -135,7 +147,7 @@ export function createLogins(db: DatabaseSync, clock: () => Date) {
         now() - IDLE_LIMIT,
       );
       if (!session) return null;
-      if (now() - session.seenAt > NOTE_SEEN_EVERY) {
+      if (isUse && now() - session.seenAt > NOTE_SEEN_EVERY) {
         run("UPDATE server_sessions SET seenAt = ? WHERE token = ?", now(), hash);
       }
       return { companyId: session.companyId, personId: session.personId };

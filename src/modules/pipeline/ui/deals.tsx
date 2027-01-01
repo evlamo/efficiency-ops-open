@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { sum } from "../../../core/money.ts";
 import {
   Badge,
@@ -21,15 +22,25 @@ import { pipelineApi } from "./api.ts";
 type Deal = NonNullable<ReturnType<typeof useDeals>["data"]>[number];
 const useDeals = () => pipelineApi.useQuery("board", {});
 
-const CSV_COLUMNS = ["Deal", "Customer", "Stage", "Quote", "Total", "Sent on", "Closed on"];
+const CSV_COLUMNS = [
+  "Deal",
+  "Customer",
+  "Stage",
+  "Quote",
+  "Total",
+  "Sent on",
+  "Closed on",
+  "Currency",
+];
 const csvRow = (deal: Deal) => [
-  deal.title,
-  deal.customerName,
+  deal.quoteTitle,
+  deal.toName,
   STAGES[deal.stage],
   deal.quoteNumber,
   deal.totalCents / 100,
   deal.sentOn ?? "",
   deal.closedOn ?? "",
+  deal.currency,
 ];
 
 export function DealsPage({ params }: PageProps) {
@@ -86,11 +97,23 @@ export function DealsPage({ params }: PageProps) {
 }
 
 function Stage({ title, deals, children }: { title: string; deals: Deal[]; children: string }) {
-  const total = sum(deals.map(({ totalCents }) => totalCents));
+  // Quotes sent before the company changed its currency are added up on their own.
+  const totals = [...Map.groupBy(deals, ({ currency }) => currency)]
+    .map(([currency, of]) => ({ currency, cents: sum(of.map(({ totalCents }) => totalCents)) }))
+    .filter(({ cents }) => cents > 0);
   return (
     <Section
       title={title}
-      action={<span className="soft small number">{total > 0 && <Money cents={total} />}</span>}
+      action={
+        <span className="soft small number">
+          {totals.map(({ currency, cents }, index) => (
+            <Fragment key={currency}>
+              {index > 0 && " + "}
+              <Money {...{ currency, cents }} />
+            </Fragment>
+          ))}
+        </span>
+      }
     >
       <Deals of={deals}>{children}</Deals>
     </Section>
@@ -112,7 +135,13 @@ function Deals({ of, children }: { of: Deal[]; children: string }) {
           title={deal.title}
           about={[deal.quoteNumber, deal.customerName, when(deal)].filter(Boolean).join(", ")}
           state={stateOf(deal)}
-          end={deal.totalCents > 0 ? <Money cents={deal.totalCents} /> : "No quote yet"}
+          end={
+            deal.totalCents > 0 ? (
+              <Money cents={deal.totalCents} currency={deal.currency} />
+            ) : (
+              "No quote yet"
+            )
+          }
         />
       )}
     </Rows>

@@ -1,5 +1,6 @@
-import type { ButtonHTMLAttributes, ReactNode } from "react";
+import { type ButtonHTMLAttributes, type ReactNode, useContext } from "react";
 import { type Acting, useData } from "../data.tsx";
+import { CancelContext } from "../kept.ts";
 import { hrefTo } from "../router.ts";
 
 /** "main" is for the one thing people come to a screen to do. */
@@ -11,8 +12,20 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   look?: Look;
 }
 
-export function Button({ look = "plain", ...rest }: ButtonProps) {
-  return <button type="button" className={classFor(look)} {...rest} />;
+export function Button({ look = "plain", onClick, ...rest }: ButtonProps) {
+  const cancel = useContext(CancelContext);
+  return (
+    <button
+      type="button"
+      className={classFor(look)}
+      disabled={cancel?.busy}
+      onClick={(event) => {
+        cancel?.forget();
+        onClick?.(event);
+      }}
+      {...rest}
+    />
+  );
 }
 
 /**
@@ -22,7 +35,12 @@ export function Button({ look = "plain", ...rest }: ButtonProps) {
  */
 export function SaveButton({ busy, ...rest }: ButtonProps & { busy: boolean }) {
   const { isOn } = useData().pause;
-  return <Button aria-disabled={busy || isOn || undefined} {...rest} />;
+  return (
+    <>
+      <Button aria-disabled={busy || isOn || undefined} {...rest} />
+      {busy && rest.type === "submit" && <span role="status">Saving...</span>}
+    </>
+  );
 }
 
 export function IconButton({ label, children, ...rest }: ButtonProps & { label: string }) {
@@ -34,8 +52,9 @@ export function IconButton({ label, children, ...rest }: ButtonProps & { label: 
 }
 
 export function LinkButton(props: { to: string; look?: Look; children: ReactNode }) {
+  const cancel = useContext(CancelContext);
   return (
-    <a className={classFor(props.look ?? "plain")} href={hrefTo(props.to)}>
+    <a className={classFor(props.look ?? "plain")} href={hrefTo(props.to)} onClick={cancel?.forget}>
       {props.children}
     </a>
   );

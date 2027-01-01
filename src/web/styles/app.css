@@ -11,13 +11,22 @@
   grid-template-columns: var(--menu-width) minmax(0, 1fr);
 }
 
-.app > main {
+.app > .workspace {
   padding: 2rem clamp(1rem, 4vw, 3rem) 5rem;
 }
 
 /* It gets the focus after moving to another page, for screen readers, but is nothing to press. */
-.app > main:focus {
+main:focus {
   outline: none;
+}
+
+/*
+ * The browser keeps what is being read in place when rows come in above it. The menu column is next
+ * to the page and does not move, so it is nothing to go by.
+ */
+.menu,
+.top-bar {
+  overflow-anchor: none;
 }
 
 /* One landmark around the menu and, on a phone, the bar that opens it. */
@@ -60,7 +69,16 @@
 }
 
 .demo-bar p {
-  margin-right: auto;
+  flex: 1 1 30rem;
+  max-width: none;
+  padding: 0.25rem 0;
+}
+
+/* With less room, the bar stays one line and says only what this is. */
+@media (max-width: 1360px) {
+  .demo-bar .more {
+    display: none;
+  }
 }
 
 .demo-bar label {
@@ -226,7 +244,7 @@
     align-content: start;
   }
 
-  .app > main {
+  .app > .workspace {
     padding: 1.25rem 1rem 4rem;
   }
 
@@ -289,11 +307,6 @@
 
   .demo-bar p {
     flex-basis: 100%;
-    padding: 0.25rem 0;
-  }
-
-  .demo-bar .usual {
-    display: none;
   }
 
   .demo-bar label {
@@ -345,9 +358,9 @@
   }
 }
 
+/* Keep text and buttons at full contrast as soon as the dialog or menu opens. */
 @keyframes arrive {
   from {
-    opacity: 0;
     transform: translateY(0.5rem);
   }
 }

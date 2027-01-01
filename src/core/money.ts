@@ -55,10 +55,15 @@ export function formatHundredths(value: number): string {
   return new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(value / 100);
 }
 
+/** A comma or a space only separates thousands. "12,50" must never be read as 1250. */
+const TYPED_NUMBER =
+  /^(-?)\s*\$?\s*(-?)(\d+|[1-9]\d{0,2}(?:,\d{3})+|[1-9]\d{0,2}(?:\s\d{3})+)(?:\.(\d{1,2}))?\s*%?$/;
+
 /** Reads what a person typed ("1,250.5" or "$40") as whole hundredths, or null if it is not a number. */
 export function parseHundredths(typed: string): number | null {
-  const match = /^(-?)(\d+)(?:\.(\d{1,2}))?$/.exec(typed.replace(/[$,\s%]/g, ""));
-  if (!match) return null;
-  const value = Number(match[2]) * 100 + Number((match[3] ?? "").padEnd(2, "0"));
-  return match[1] ? -value : value;
+  const match = TYPED_NUMBER.exec(typed.trim());
+  if (!match || (match[1] && match[2])) return null;
+  const whole = Number(match[3]?.replace(/[,\s]/g, ""));
+  const value = whole * 100 + Number((match[4] ?? "").padEnd(2, "0"));
+  return match[1] || match[2] ? -value : value;
 }

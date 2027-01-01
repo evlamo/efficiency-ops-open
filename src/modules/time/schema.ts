@@ -14,7 +14,7 @@ export const STATES = { waiting: "Waiting", sentBack: "Sent back", approved: "Ap
 
 export const entryInput = {
   jobId: ref("Job", "jobs"),
-  day: day("Day", { hint: "For overnight work, use the day it started." }),
+  day: day("Day", { yearsBack: 1, hint: "For overnight work, use the day it started." }),
   hours: quantity("Hours", { min: 25, max: 2400, step: 25 }),
   note: optionalText("Work done", { max: 300, hint: "Printed on the invoice." }),
 };
@@ -41,7 +41,7 @@ export const time = defineSchema({
       enteredBy: ref("Entered by", "people"),
       state: choice("State", STATES, "waiting"),
       charge: flag("Charge the customer", true),
-      /** Copied from the settings at approval. Null when no rate was set then. */
+      /** The rate at approval or, when there was none yet, at the moment they were billed. */
       rateCents: optional(money("Hourly rate")),
       approvedBy: optional(ref("Approved by", "people")),
       /** Why they were sent back or reopened. */

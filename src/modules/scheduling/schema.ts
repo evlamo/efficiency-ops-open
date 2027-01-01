@@ -6,7 +6,7 @@ export const STATES = { booked: "Booked", finished: "Finished", cancelled: "Canc
 /** What can still change after booking. The job cannot: cancel and book again instead. */
 export const planInput = {
   personId: ref("Who", "people"),
-  day: day("Day"),
+  day: day("Day", { yearsAhead: 2 }),
   start: time("Start"),
   end: time("End"),
   note: optionalText("Visit note", { max: 300, hint: "For example, a gate code." }),

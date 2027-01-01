@@ -45,7 +45,7 @@ export function TodayPage() {
               side={
                 numbers.length > 0 && (
                   <Section title="At a glance">
-                    <Rows of={numbers} keyOf={({ label }) => label}>
+                    <Rows of={numbers} keyOf={({ label, currency }) => `${label} ${currency}`}>
                       {(figure) => <FigureRow figure={figure} />}
                     </Rows>
                   </Section>
@@ -85,10 +85,10 @@ function KindIcon({ path, isLate }: { path: string; isLate: boolean }) {
 
 function FigureRow({ figure }: { figure: Figure }) {
   const { company } = useApp();
-  const { label, value, kind, path } = figure;
+  const { label, value, kind, path, currency = company.currency } = figure;
   const shown = {
     count: () => String(value),
-    money: () => formatMoney(value, company.currency),
+    money: () => formatMoney(value, currency),
     hours: () => `${formatHundredths(value)} h`,
   }[kind]();
   return <Row to={path} title={<span className="figure">{label}</span>} end={<b>{shown}</b>} />;

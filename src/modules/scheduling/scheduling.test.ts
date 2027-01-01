@@ -199,6 +199,13 @@ describe("booking", () => {
     company.book(TODAY, "22:30", "23:30");
   });
 
+  test("takes no year typed as 26", () => {
+    const company = setUp();
+    refused(company, () => company.book("0026-03-11", "09:00", "10:00"), "invalid", {
+      day: "Mar 11, 0026. Did you mean 2026?",
+    });
+  });
+
   test("puts every wrong field next to its message", () => {
     const company = setUp();
     refused(company, () => company.book("2026-03-09", "09:00", "17:00"), "invalid", {
@@ -950,7 +957,8 @@ describe("the sample company", () => {
       return steps.find(({ order }) => order === 40);
     };
     assert.equal(step(), undefined);
-    run("rosa", "pipeline.sendQuote", { id: "willow-lighting", version: 2 });
+    const { review }: { review: string } = run("rosa", "pipeline.deal", { id: "willow-lighting" });
+    run("rosa", "pipeline.sendQuote", { id: "willow-lighting", version: 2, review });
     const won: { jobId: string } = run("rosa", "pipeline.winDeal", {
       id: "willow-lighting",
       version: 3,

@@ -193,6 +193,7 @@ export const actions = {
       const { onHand } = stockFor(ctx, part);
       const order = ctx.tables.orders.add({
         ...input,
+        currency: ctx.company.currency,
         askedBy: ctx.person.id,
         state: approvals ? "waiting" : "approved",
         decidedBy: null,

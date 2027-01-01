@@ -26,6 +26,8 @@ export const CURRENCIES = {
   EUR: "Euro",
 } as const;
 
+export type Currency = keyof typeof CURRENCIES;
+
 export const JOB_STATES = { open: "Open", done: "Done", cancelled: "Canceled" } as const;
 
 export const BILLING = {
@@ -100,7 +102,7 @@ export const baseTables = {
   modules: { on: flag("On"), settings: data<Record<string, unknown>>("Settings", {}) },
   history: {
     ref: id("Record"),
-    text: text("What happened", { max: 1000 }),
+    text: text("What happened", { max: 50_000 }),
     personId: id("Person"),
     personName: text("Name"),
   },

@@ -222,7 +222,7 @@ function shop() {
     const [moduleId = "", name = ""] = operation.split(".");
     const person = { companyId: "acme", personId: ids[who] ?? "" };
     const seen = justRead(company, operation, input);
-    return company.engine.run(person, moduleId, name, seen) as T;
+    return company.engine.run(person, moduleId, name, seen, undefined, undefined, "USD") as T;
   }
   function addJob(changes: object = {}): string {
     const input = { title: "Fix the lights", customerId: company.customerId, billing: "actual" };
@@ -345,6 +345,15 @@ describe("logging hours", () => {
     refuses(() => log("field", { day: "2026-03-11" }), future);
     const id = log("field", { day: "2026-01-05" });
     refuses(() => edit("field", id, { day: "2026-03-11" }), future);
+  });
+
+  test("takes hours of long ago, and no year typed as 26", () => {
+    const { log, edit, refuses } = shop();
+    const words = "Mar 9, 0026. Did you mean 2026?";
+    const wrong: Expected = { kind: "invalid", message: LOOK_AGAIN, fields: { day: words } };
+    refuses(() => log("field", { day: "0026-03-09" }), wrong);
+    const id = log("field", { day: "2025-01-10" });
+    refuses(() => edit("field", id, { day: "0026-03-09" }), wrong);
   });
 
   test("says what is missing in the form", () => {
@@ -775,8 +784,20 @@ describe("billing", () => {
     approve("manager", [noted, plain]);
     const line = { jobId, unitCents: 9500, taxable: true, coveredByQuote: true };
     assert.deepEqual(offered(), [
-      { ...line, ref: `time/${noted}`, description: "Tue, Mar 10: New breaker", quantity: 750 },
-      { ...line, ref: `time/${plain}`, description: "Mon, Mar 9: Labor", quantity: 25 },
+      {
+        ...line,
+        ref: `time/${noted}`,
+        description: "Tue, Mar 10: New breaker",
+        day: TODAY,
+        quantity: 750,
+      },
+      {
+        ...line,
+        ref: `time/${plain}`,
+        description: "Mon, Mar 9: Labor",
+        day: YESTERDAY,
+        quantity: 25,
+      },
     ]);
   });
 
@@ -1224,7 +1245,8 @@ describe("the sample", () => {
       return { id: DEAL, version: deal?.version };
     };
     assert.equal(step(), undefined);
-    engine.run(owner, "pipeline", "sendQuote", dealNow());
+    const { review } = engine.run(owner, "pipeline", "deal", { id: DEAL }) as { review: string };
+    engine.run(owner, "pipeline", "sendQuote", { ...dealNow(), review });
     engine.run(owner, "pipeline", "winDeal", dealNow());
     const job = storage
       .list("sample", "base_jobs")

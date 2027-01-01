@@ -1,4 +1,5 @@
 import { formatDay } from "../../../core/days.ts";
+import { formatHundredths } from "../../../core/money.ts";
 import { useApp } from "../../../web/app-context.ts";
 import {
   Badge,
@@ -62,7 +63,7 @@ function Deal(found: FoundDeal) {
   );
 }
 
-function Quote({ deal, customer, terms, quoteDays }: FoundDeal) {
+function Quote({ deal, customer, quoteDays }: FoundDeal) {
   const { company } = useApp();
   if (deal.lines.length === 0) {
     return <Empty>No quote yet. A quote lists the work and the price.</Empty>;
@@ -70,26 +71,46 @@ function Quote({ deal, customer, terms, quoteDays }: FoundDeal) {
   const kind = deal.billing === "fixed" ? "Quote" : "Estimate";
   // One that was changed after it was sent keeps its number, but is a draft again.
   const isDraft = deal.stage === "new" || !deal.quoteNumber;
+  const differs =
+    !isDraft &&
+    (deal.title !== deal.quoteTitle ||
+      customer.name !== deal.toName ||
+      customer.contact !== deal.toContact ||
+      customer.address !== deal.toAddress);
   return (
-    <Paper
-      kind={isDraft ? `Draft ${kind.toLowerCase()}` : kind}
-      number={deal.quoteNumber}
-      facts={{
-        ...(deal.sentOn && { Date: formatDay(deal.sentOn, true) }),
-        ...(deal.validUntil
-          ? { "Valid until": formatDay(deal.validUntil, true) }
-          : { "Valid for": `${quoteDays} days` }),
-      }}
-      to={customer}
-      about={
-        deal.billing === "fixed"
-          ? deal.title
-          : `${deal.title}. This is an estimate. You will be billed for actual time and materials.`
-      }
-      lines={linesOf(deal)}
-      totals={totalOf(deal)}
-      tax={{ name: company.taxName, percent: deal.taxPercent }}
-      foot={terms}
-    />
+    <>
+      {isDraft && deal.taxPercent !== company.taxPercent && (
+        <p className="soft">
+          This draft keeps {formatHundredths(deal.taxPercent)}% tax. Settings now uses{" "}
+          {formatHundredths(company.taxPercent)}%. Edit and save the quote to use the new rate.
+        </p>
+      )}
+      {differs && (
+        <p className="soft">
+          The deal title or customer details have changed since this quote was sent.
+        </p>
+      )}
+      <Paper
+        kind={isDraft ? `Draft ${kind.toLowerCase()}` : kind}
+        number={deal.quoteNumber}
+        facts={{
+          ...(deal.sentOn && { Date: formatDay(deal.sentOn, true) }),
+          ...(deal.validUntil
+            ? { "Valid until": formatDay(deal.validUntil, true) }
+            : { "Valid for": `${quoteDays} days` }),
+        }}
+        from={deal}
+        to={{ name: deal.toName, contact: deal.toContact, address: deal.toAddress }}
+        about={
+          deal.billing === "fixed"
+            ? deal.quoteTitle
+            : `${deal.quoteTitle}. This is an estimate. You will be billed for actual time and materials.`
+        }
+        lines={linesOf(deal)}
+        totals={totalOf(deal)}
+        tax={{ name: deal.taxName, percent: deal.taxPercent }}
+        foot={deal.terms}
+      />
+    </>
   );
 }

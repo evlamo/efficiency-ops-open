@@ -49,6 +49,7 @@ function summarize(request: Request): RecordSummary {
     tone: STATE_TONES[request.state],
     day: request.decidedOn,
     amountCents: request.amountCents,
+    currency: request.currency,
   };
 }
 
@@ -59,12 +60,12 @@ export const lists: Lists<typeof approvals> = {
       .filter((request) => blockFor(ctx, request) === null)
       .map((request) => {
         const who = ctx.base.person(request.askedBy).name;
-        const amount = formatMoney(request.amountCents, ctx.company.currency);
+        const amount = formatMoney(request.amountCents, request.currency);
         const showsAmount = request.amountCents > 0 && !request.title.includes(amount);
         return {
           ref: `approvals/${request.id}`,
           text: showsAmount ? `${request.title}, ${amount}` : request.title,
-          detail: `Requested by ${who}`,
+          detail: `Waiting for approval. Requested by ${who}`,
           tone: "warn",
         };
       }),

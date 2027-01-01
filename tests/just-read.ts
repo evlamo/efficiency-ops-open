@@ -39,9 +39,34 @@ export function justRead({ engine, storage, owner }: Company, operation: string,
   const id = "id" in input ? String(input.id) : "";
   const find = (table: string, rowId: string) => storage.find(owner.companyId, table, rowId);
 
+  if (
+    (operation === "invoices.addInvoice" || operation === "invoices.addWork") &&
+    "work" in input &&
+    Array.isArray(input.work) &&
+    input.work.length
+  ) {
+    const customerId =
+      "customerId" in input ? input.customerId : find("invoices_invoices", id)?.customerId;
+    if (typeof customerId === "string" && find("base_customers", customerId)) {
+      const { work } = engine.run(owner, "invoices", "work", { customerId }) as {
+        work: { ref: string; cents: number }[];
+      };
+      return {
+        ...input,
+        work: input.work.map((item) => ({
+          shownCents: work.find(({ ref }) => ref === item.ref)?.cents ?? 0,
+          ...item,
+        })),
+      };
+    }
+  }
   if (operation === "time.approve") {
     const time = find("base_modules", "time")?.settings as { hourlyRateCents?: number } | undefined;
     return { rateCents: time?.hourlyRateCents ?? 0, ...input };
+  }
+  if (operation === "pipeline.sendQuote") {
+    const { review } = engine.run(owner, "pipeline", "deal", { id }) as { review: string };
+    return { review, ...input };
   }
   const table = TABLES[operation];
   if (!table) return input;
@@ -55,5 +80,5 @@ export function justRead({ engine, storage, owner }: Company, operation: string,
   const found = engine.run(owner, "invoices", "invoice", { id });
   const { totalCents } = (found as { invoice: { balance: { totalCents: number } } }).invoice
     .balance;
-  return { ...seen, totalCents, ...input };
+  return { ...seen, totalCents, review: (found as { review: string }).review, ...input };
 }

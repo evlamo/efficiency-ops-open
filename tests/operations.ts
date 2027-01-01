@@ -39,6 +39,7 @@ const EXAMPLES: Partial<Record<Field["kind"], unknown>> = {
   time: "09:00",
   color: "#336699",
   flag: true,
+  picture: "",
 };
 
 function example(field: Field, id: string): unknown {

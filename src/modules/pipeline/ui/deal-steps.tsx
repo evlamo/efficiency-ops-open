@@ -49,7 +49,7 @@ export function useDealSteps(found: FoundDeal): { buttons: ReactNode; notes: Rea
     ),
     ready: (
       <>
-        <ActionButton look="main" action={send} input={{ id, version }}>
+        <ActionButton look="main" action={send} input={{ id, version, review: found.review }}>
           Mark as sent
         </ActionButton>
         {change()}

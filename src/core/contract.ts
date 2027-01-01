@@ -65,7 +65,16 @@ export interface Table<R> {
   remove(id: string, seenVersion?: number): void;
 }
 
+export interface BilledLine {
+  currency: Company["currency"];
+  quantity: number;
+  unitCents: number;
+  amountCents: number;
+}
+
 export interface Claims {
+  /** The price on the invoice, even when its module is off. */
+  line(ref: string): BilledLine | null;
   /** The ref of the record that holds this work, or null when it is free. */
   holder(ref: string): string | null;
   /** Refused when another record already holds it. */
@@ -88,9 +97,13 @@ export interface Collect {
   billable(customerId: string): Collected<BillableLine[]>[];
   /** All priced work of one job. Also asks modules that are off, because their work can be billed. */
   workOf(job: Job): JobWork[];
+  /** Amounts that use today's currency, including modules that are off. */
+  currencyAmounts(): CurrencyAmount[];
   guide(): GuideStep[];
   /** The record behind a ref, or null when it is gone, off or not for this person. */
   describe(ref: string): RecordSummary | null;
+  /** The currency of an agreed price, even when its module is off while a draft holds it. */
+  currencyOf(ref: string): RecordSummary["currency"];
   /** Only its name, also while its module is off, because history is kept. Null when it is gone. */
   titleOf(ref: string): string | null;
 }
@@ -143,6 +156,8 @@ export interface Ctx<S extends SchemaFacts> {
 interface Operation<S extends SchemaFacts, I extends Shape, O> {
   permission: keyof S["permissions"] & string;
   input: I;
+  /** Editing a sent paper into a new draft uses the company's currency again. */
+  newDraft?: true;
   run(ctx: Ctx<S>, input: Infer<I>): O;
 }
 
@@ -163,8 +178,18 @@ export function defineSchema<const S extends SchemaFacts>(facts: S): Schema<S> {
   return { ...facts, query: (query) => query, action: (action) => action };
 }
 
+/** One affected record, with an example price and its revision for multi-line papers. */
+export interface CurrencyAmount {
+  kind: string;
+  id: string;
+  cents: number;
+  revision?: number;
+}
+
 /** What a module adds to screens it does not own. Called only when this person may see the module. */
 export interface Lists<S extends SchemaFacts> {
+  billedLine?(ctx: Ctx<S>, id: string, ref: string): BilledLine | null;
+  currencyAmounts?(ctx: Ctx<S>): CurrencyAmount[];
   attention?(ctx: Ctx<S>): Attention[];
   figures?(ctx: Ctx<S>): Figure[];
   related?(ctx: Ctx<S>, to: RelatedTo): Related;
@@ -183,6 +208,25 @@ export type OfferCode<S extends SchemaFacts, M extends keyof Offers> = {
   [K in keyof Offers[M]]: Offers[M][K] extends (...rest: infer A) => infer R
     ? (ctx: Ctx<S>, ...rest: A) => R
     : never;
+};
+
+/** What one row gets in its new fields, and the line that says so in its history. */
+export interface Fill<Row> {
+  values: Partial<Row>;
+  history: string;
+}
+
+/**
+ * What rows from an older version get in fields that are new, for each table. Runs once, when the
+ * server adds the fields to the data file. Rows it returns null for get the first value of the field.
+ */
+export type Fills<S extends SchemaFacts> = {
+  readonly [T in keyof S["tables"]]?: (
+    row: RowOf<S, T>,
+    company: Company,
+    settings: Infer<S["settings"]>,
+    customer: (id: string) => Customer,
+  ) => Fill<RowOf<S, T>> | null;
 };
 
 /** One thing a person did in the demo story. Run through the real action with the clock turned back. */
@@ -224,6 +268,7 @@ export interface Module<S extends SchemaFacts, Q extends Operations, A extends O
   lists?: Lists<S>;
   on?: Listeners<S>;
   sample?: Sample;
+  fills?: Fills<S>;
 }
 
 // biome-ignore lint/suspicious/noExplicitAny: a list of modules mixes schemas, checked in defineModule

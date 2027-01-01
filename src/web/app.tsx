@@ -4,9 +4,11 @@ import { base } from "../core/base/schema.ts";
 import { AppContext, type App as AppFacts, useApp } from "./app-context.ts";
 import { baseApi } from "./base-api.ts";
 import { applyBrand } from "./brand.ts";
-import { useData } from "./data.tsx";
+import { useData, useMinute } from "./data.tsx";
 import { DemoBar } from "./demo-bar.tsx";
-import { Empty, LinkButton, Loaded, Page } from "./kit/index.ts";
+import { sessionOf } from "./kept.ts";
+import { SaveNews } from "./kit/feedback.tsx";
+import { Behind, Empty, LinkButton, Loaded, Page } from "./kit/index.ts";
 import { Menu } from "./menu.tsx";
 import { basePages } from "./pages/index.ts";
 import { matchPage, useRoute } from "./router.ts";
@@ -21,6 +23,7 @@ export function App() {
   useEffect(() => {
     if (!data) return;
     applyBrand(data.company);
+    sessionOf(data.person.id);
     shownTo.current = data.person.id;
     setFacts(data);
   }, [data, shownTo]);
@@ -28,13 +31,16 @@ export function App() {
   if (!facts) return <Loaded from={start}>{() => null}</Loaded>;
   return (
     <AppContext value={facts}>
-      <Frame />
+      <DemoBar />
+      <Frame key={facts.person.id} />
     </AppContext>
   );
 }
 
 function Frame() {
   const { path, params } = useRoute();
+  const [visit, revisit] = useState(0);
+  useMinute();
   // Start each page at the top, with the keyboard inside it.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs because the path changed
   useEffect(() => {
@@ -43,22 +49,23 @@ function Frame() {
   }, [path]);
 
   return (
-    <>
-      <DemoBar />
-      <div className="app">
-        <button
-          type="button"
-          className="skip"
-          onClick={() => document.getElementById("page")?.focus()}
-        >
-          Skip to main content
-        </button>
-        <Menu path={path} />
+    <div className="app">
+      <button
+        type="button"
+        className="skip"
+        onClick={() => document.getElementById("page")?.focus()}
+      >
+        Skip to main content
+      </button>
+      <Menu path={path} />
+      <div className="workspace">
+        <SaveNews reopen={() => revisit((n) => n + 1)} />
         <main id="page" tabIndex={-1}>
-          <Screen key={path} path={path} params={params} />
+          <Screen key={`${visit}:${path}`} path={path} params={params} />
+          <Behind />
         </main>
       </div>
-    </>
+    </div>
   );
 }
 

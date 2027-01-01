@@ -65,7 +65,9 @@ test.describe("two people on one server", () => {
 
   /** Runs one action or query as the person who is signed in there, to get records quickly. */
   async function ask<T>(as: BrowserContext, name: string, input: object = {}): Promise<T> {
-    const answer = await as.request.post(`${SERVER}/api/${name}`, { data: { input } });
+    const answer = await as.request.post(`${SERVER}/api/${name}`, {
+      data: { input, shownCurrency: "USD" },
+    });
     expect(answer.ok(), `${name}: ${await answer.text()}`).toBe(true);
     return answer.json();
   }
@@ -225,6 +227,14 @@ test.describe("two people on one server", () => {
     return { state: invoice.state, payments: payments.length };
   }
 
+  async function expectPriceReview() {
+    await expect(refusalOn(olive)).toContainText(
+      /^This invoice changed, so review it again before marking it as sent\./,
+    );
+    await expect(olive.locator(".paper")).toContainText("$1,300.00");
+    await expect(button(olive, "Mark as sent")).toBeVisible();
+  }
+
   test("a second press right after a refusal does not send the new price", async () => {
     const send = button(olive, "Mark as sent");
     const went: number[] = [];
@@ -235,7 +245,7 @@ test.describe("two people on one server", () => {
       await raisePrice(id);
       await pressTwice(send, delay);
       if ((await invoiceNow(id)).state !== "draft") went.push(delay);
-      else await expect(refusalOn(olive)).toContainText(STALE);
+      else await expectPriceReview();
     }
     expect(went, "delays at which the second press went through").toEqual([]);
 
@@ -260,7 +270,7 @@ test.describe("two people on one server", () => {
     }
     await olive.keyboard.up("Enter");
     expect((await invoiceNow(id)).state).toBe("draft");
-    await expect(refusalOn(olive)).toContainText(STALE);
+    await expectPriceReview();
     await expect(send).toBeFocused();
     await expect(send).toHaveAttribute("aria-disabled", "true");
     await expect(send).not.toHaveAttribute("aria-disabled", "true");
@@ -425,6 +435,40 @@ test.describe("two people on one server", () => {
     expect(JSON.stringify(costs)).not.toContain("Bought by Olive");
   });
 
+  test("an unanswered save belongs only to the person who sent it, even in a busy tab", async () => {
+    const as = olive.context();
+    const switchTo = async (email: string) => {
+      await ask(as, "account/signOut");
+      await ask(as, "account/signIn", { email, password: PASSWORD });
+      await olive.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    };
+    await olive.goto(`${SERVER}/#/expenses/new`);
+    const title = olive.getByLabel(/^What was it for/);
+    const save = button(olive, "Add expense");
+    await title.fill("Parking");
+    await olive.getByLabel(/^Amount/).fill("39.84");
+    await olive.route(
+      "**/api/expenses/add",
+      async (route) => {
+        expect((await route.fetch()).ok()).toBe(true);
+        await route.abort();
+      },
+      { times: 1 },
+    );
+    await save.click();
+    await expect(refusalOn(olive)).toContainText("Cannot reach");
+    await switchTo("mona@example.com");
+    await expect(title).toHaveValue("");
+    await expect(olive.locator("body")).not.toContainText("Parking");
+    await switchTo("olive@example.com");
+    await expect(title).toHaveValue("Parking");
+    await expect(refusalOn(olive)).toContainText("may be saved already");
+    await save.click();
+    await expect(olive.getByRole("heading", { name: "Parking" })).toBeVisible();
+    const rows = await ask<{ amountCents: number }[]>(as, "expenses/all");
+    expect(rows.map((row) => row.amountCents)).toEqual([3984]);
+  });
+
   async function signInAgain(email: string): Promise<void> {
     await expect(olive.getByRole("heading", { name: "Sign in" })).toBeVisible();
     await olive.getByLabel("Email").fill(email);
@@ -495,6 +539,30 @@ test.describe("two people on one server", () => {
     await signInAgain("olive@example.com");
     await expect(olive.getByLabel(/^Notes/)).toHaveValue("");
     expect(id).toBeTruthy();
+  });
+
+  test("what was left half typed on another page is not there for the next person", async () => {
+    await olive.goto(`${SERVER}/#/customers/new`);
+    await olive.getByLabel(/^Notes/).fill("Typed by Olive");
+    await olive.goto(`${SERVER}/#/jobs`);
+    await expect(olive.getByRole("heading", { name: "Jobs", level: 1 })).toBeVisible();
+    await ask(olive.context(), "account/signOut");
+    await olive.goto(`${SERVER}/#/customers`);
+    await signInAgain("mona@example.com");
+    await olive.goto(`${SERVER}/#/customers/new`);
+    await expect(olive.getByLabel(/^Notes/)).toHaveValue("");
+
+    // Someone else signs in on another tab while a form is open here.
+    await olive.getByLabel(/^Notes/).fill("Typed by Mona");
+    await ask(olive.context(), "account/signOut");
+    const signIn = { email: "olive@example.com", password: PASSWORD };
+    await ask(olive.context(), "account/signIn", signIn);
+    await olive.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await olive.goto(`${SERVER}/#/jobs`);
+    await expect(olive.getByRole("heading", { name: "Jobs", level: 1 })).toBeVisible();
+    await expect(olive.locator("body")).toContainText("Olive Oak");
+    await olive.goto(`${SERVER}/#/customers/new`);
+    await expect(olive.getByLabel(/^Notes/)).toHaveValue("");
   });
 
   test("what was typed in a dialog is back when the same person opens it again", async () => {
@@ -790,7 +858,7 @@ test.describe("two tabs of the demo", () => {
     });
     await page.reload();
     await expect(bar).toContainText(
-      "This demo was updated and started over. What you changed before is gone.",
+      "This demo was updated and started over, so what you changed before is gone.",
     );
     await fitsSmallScreens(page);
     await page.reload();

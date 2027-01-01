@@ -99,7 +99,13 @@ function Requests({ of }: { of: Request[] }) {
               <Badge tone={STATE_TONES[request.state]}>{STATES[request.state]}</Badge>
             )
           }
-          end={request.amountCents > 0 ? <Money cents={request.amountCents} /> : ""}
+          end={
+            request.amountCents > 0 ? (
+              <Money cents={request.amountCents} currency={request.currency} />
+            ) : (
+              ""
+            )
+          }
         />
       )}
     </Rows>

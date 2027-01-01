@@ -48,7 +48,7 @@ export type Part = RowOf<typeof parts, "parts">;
 - `see` is required. Without it a person gets nothing from the module: no menu entry, no page, no Today lines.
 - Settings appear on the Settings page by themselves, drawn from their fields.
 - Tables are created by themselves, in both storages. Every row also has `id`, `version`, `createdAt` and `updatedAt`.
-- Adding a field later is safe: existing rows get its starting value. Never change the kind of a field that has shipped. Add a new one.
+- Adding a field later is safe: existing rows get its starting value. If they need something else, say what in `fills` in `module.ts`, with the line it leaves in their history. It runs once, when the server adds the field. Never change the kind of a field that has shipped. Add a new one.
 
 | Module           | `id`         | `order` |
 | ---------------- | ------------ | ------- |
@@ -147,7 +147,13 @@ More to think about:
 
 `tests/seen.test.ts` walks over all actions of all modules. It fails when an action asks for no `version`, unless it is on a short list there with a reason in words. It also sends every action a version that is not there, and fails if one goes through. If your own tests press an action without giving a version, add a line for it to `tests/just-read.ts`.
 
-Two things are done for you. A save whose answer got lost is not done twice when the person presses again, also not after they corrected the text. And each save says whose name is on the screen, so a form is not saved under someone else who signed in in the same browser.
+Use `useAction` for every business save. The tab keeps the original request for that person until it gets an answer. A retry uses the same number. A correction checks the number first. The server closes a missing number so a late request cannot slip through. Closing or reloading the tab or pressing Sign out forgets the number. Account actions are separate.
+
+### Money on an older page
+
+Use `money` for amounts, including in a `list`. Pass `typing.currency` and `typing.form` after the input to `run`. Forward both in wrappers. For custom fields see `useKeeping` and Clear in Use parts. Direct callers pass the displayed code after `shownTo` in `engine.run`. Never substitute today’s code. Missing or different codes stop new money saves, including settings, not a check of an existing receipt. A missing code gets reload advice. Plain names need no code. See `tests/shown-money.test.ts`.
+
+For a record with its own currency, return it from `describe`, use `id` in the action and put the form under `InCurrency`. A new draft replacing a sent paper uses company terms instead: mark that action `newDraft: true` and explain any change of currency. For a price that can change with Settings, send the amount shown too. Compare it to the price worked out again in the action, as Invoices does for `shownCents` on picked work.
 
 ## Working with other modules
 
@@ -169,9 +175,11 @@ if (ctx.links.approvals) {
 }
 ```
 
-**Events.** `approval.decided` tells the module that asked. Ignore refs that are not yours, and ignore an answer the record no longer waits for. `job.changed` says that a job went to another customer or is billed in another way, so what waits for a yes on it must be looked at again. It is the only event that also reaches modules that are off, so expect no links there. `module.on` is sent after any module is turned on. A module that is off hears nothing else, so any other event may only update what can be worked out again.
+**Events.** `approval.decided` tells the module that asked. Ignore refs that are not yours, and ignore an answer the record no longer waits for. `job.changed` says that a job went to another customer or is billed in another way, so what waits for a yes on it must be looked at again. `work.taken` says that an invoice is about to hold work. Both `job.changed` and `work.released` reach modules that are off. `module.on` is sent after any module is turned on. A module that is off hears nothing else, so any other event may only update what can be worked out again.
 
-**Shared lists.** Each is optional. They are only called for people who may see the module.
+**Billed amounts.** For work with a single invoice line, `ctx.claims.line(ref)` reads its quantity, price, amount and currency through `billedLine`, even with Invoices off. Do not rebuild billed amounts from today's settings. People can change that line to anything, so never work out a price of your own record from it. If a price can still follow Settings, keep it on `work.taken`, as Time does with a rate that was missing at approval. `work.released` runs before the line goes away. Count that rate in `currencyAmounts` while the work is held too, since it could be billed again.
+
+**Shared lists.** Each is optional. They are only called for people who may see the module. Settings also calls `currencyAmounts` for modules that are off. Return one entry for each amount that follows the company currency, not prices with their own currency. Include the kind, stable id and cents. For a draft with several lines, give one example and its revision so a second edit requires another look. The core counts saved money settings itself.
 
 | List        | Where it shows                                       | Return                                                                   |
 | ----------- | ---------------------------------------------------- | ------------------------------------------------------------------------ |

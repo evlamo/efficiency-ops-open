@@ -16,7 +16,7 @@ Subscriptions and contracts, with the last day to cancel. You see each one in ti
 - **If no one decides,** nothing changes on its own. The page says that it renewed or expired, and both choices still work.
 - **Month ends:** a contract that renews on the 31st renews on the last day of a shorter month, and goes back to the 31st after it.
 
-Every change is written to the history of the contract, with the old and new cost and date.
+When you edit contract details, History shows the old and new values, including the full cancellation instructions. Entries made before 0.1.1 may leave details out.
 
 ## With other modules
 

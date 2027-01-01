@@ -267,6 +267,13 @@
 }
 
 /* Messages */
+.save-news {
+  display: grid;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+  overflow-wrap: anywhere;
+}
+
 .notice {
   display: flex;
   flex-wrap: wrap;
@@ -292,6 +299,25 @@
 
 .notice.bad {
   background: var(--bad-fill);
+}
+
+/* Clear of the bar that stays at the top of a phone. */
+.save-news .notice,
+.refusal {
+  scroll-margin-block: 4rem 1rem;
+}
+
+/* At the bottom of the window, after the page itself, so nothing on it moves. */
+.behind {
+  position: sticky;
+  z-index: 4;
+  bottom: 0.75rem;
+}
+
+.behind .notice {
+  margin-top: 1.5rem;
+  border: 1px solid var(--control-line);
+  box-shadow: var(--shadow-high);
 }
 
 .empty {
@@ -1090,6 +1116,8 @@ input[type="color"] {
 
 /* History */
 .history strong {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   font-weight: 400;
 }
 

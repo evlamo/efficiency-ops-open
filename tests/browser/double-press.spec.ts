@@ -29,6 +29,8 @@ const rowOf = async (page: Page, table: string, id: string) =>
 async function openAs(page: Page, name: string, address: string): Promise<void> {
   await page.goto(DEMO);
   await page.getByLabel("View as").selectOption({ label: name });
+  // Changing people replaces the page. Do not aim at the previous person's button.
+  await expect(page.locator(".menu-foot")).toContainText(name.split(",")[0] ?? name);
   await page.goto(`${DEMO}#/${address}`);
 }
 
@@ -170,7 +172,18 @@ test("a quick double press on a button that only shows something else counts twi
   await expect.poll(() => page.url()).not.toBe(start);
   const once = page.url();
   await page.goto(start);
-  await clickTwice(later, 150);
+  // The press above is over: without this, the first press below could count as its second half.
+  await page.reload();
+  const first = await later.getAttribute("href");
+  const box = await later.boundingBox();
+  if (!box) throw new Error("The link is not on the page");
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.up();
+  // Before the page shows the next week, a second press asks for that same week again.
+  await expect(later).not.toHaveAttribute("href", first ?? "", { timeout: 5000 });
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect.poll(() => page.url()).not.toBe(once);
   expect(page.url()).not.toBe(start);
-  expect(page.url()).not.toBe(once);
 });

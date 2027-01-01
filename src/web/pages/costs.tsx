@@ -1,9 +1,10 @@
 import type { FormEvent } from "react";
-import { money, optional } from "../../core/fields.ts";
+import { findProblems, money, optional } from "../../core/fields.ts";
 import { formatMoney, parseHundredths, sum } from "../../core/money.ts";
 import { useApp } from "../app-context.ts";
 import { baseApi } from "../base-api.ts";
 import {
+  BackAgain,
   Card,
   Loaded,
   ProblemNotice,
@@ -15,6 +16,8 @@ import {
   useDraft,
   WithCurrency,
 } from "../kit/index.ts";
+import { SavingFields } from "../kit/saving-fields.tsx";
+import { replaceInitialZero } from "../kit/zero.ts";
 import { allScreens } from "../screens.ts";
 import { SettingsPage } from "./settings-page.tsx";
 
@@ -83,6 +86,13 @@ function monthOf(typed = ""): number | null {
   return cents !== null && cents >= 0 && cents <= MOST_CENTS ? cents : null;
 }
 
+/** What to say about an amount that monthOf cannot use. A comma is explained as in every other form. */
+function problemWith(typed = ""): string {
+  const range = "Enter an amount from 0 to 100,000, such as 49.90.";
+  if (parseHundredths(typed) !== null) return range;
+  return findProblems({ amount: AMOUNT }, { amount: typed }).amount ?? range;
+}
+
 const yearOf = (typed: Typed, tools: readonly Tool[]) =>
   sum(tools.map(({ kind }) => (monthOf(typed[kind]) ?? 0) * 12));
 
@@ -132,29 +142,40 @@ function Costs({ start, version }: CostsProps) {
     const wrong = event.currentTarget.querySelector<HTMLElement>("[aria-invalid=true]");
     if (wrong) return wrong.focus();
     const saved = typing.sending();
-    if (await save.run({ rows, version: Number(typing.version) })) saved();
+    if (
+      await save.run({ rows, version: Number(typing.version) }, typing.currency, {
+        ...typing.form,
+        detail: rows
+          .map((r) => `${r.kind}: ${formatMoney(r.yearlyCents / 12, currency)} per month`)
+          .join(", "),
+      })
+    )
+      saved();
   }
 
   const list = { typed, savedNow: typing.savedNow, onChange: typing.change };
   return (
     <form className="stack" onSubmit={send} noValidate>
-      <Section title="The tools you pay for" action={<PerMonth />}>
-        <CostList tools={tools} {...list} />
-      </Section>
-      <Section title="What this costs to run" action={<PerMonth />}>
-        <CostList tools={RUNNING} {...list} />
-      </Section>
-      <Card>
-        <dl className="totals">
-          <dt>All your tools, per year</dt>
-          <dd>{year(tools)}</dd>
-          <dt>What this could replace, per year</dt>
-          <dd>{year(tools.filter(({ moduleId }) => moduleId !== null))}</dd>
-          <dt>Running this, per year</dt>
-          <dd>{year(RUNNING)}</dd>
-        </dl>
-      </Card>
-      <ProblemNotice of={[save]} />
+      <SavingFields busy={save.busy}>
+        <Section title="The tools you pay for" action={<PerMonth />}>
+          <CostList tools={tools} {...list} />
+        </Section>
+        <Section title="What this costs to run" action={<PerMonth />}>
+          <CostList tools={RUNNING} {...list} />
+        </Section>
+        <Card>
+          <dl className="totals">
+            <dt>All your tools, per year</dt>
+            <dd>{year(tools)}</dd>
+            <dt>What this could replace, per year</dt>
+            <dd>{year(tools.filter(({ moduleId }) => moduleId !== null))}</dd>
+            <dt>Running this, per year</dt>
+            <dd>{year(RUNNING)}</dd>
+          </dl>
+        </Card>
+        {typing.isBack && <BackAgain onClear={typing.clear} save={typing.save} settings />}
+        <ProblemNotice of={[save]} back={typing.isBack} />
+      </SavingFields>
       <div className="actions">
         <SaveButton type="submit" look="main" busy={save.busy}>
           Save
@@ -184,7 +205,7 @@ function CostList({ tools, typed, savedNow, onChange }: CostListProps) {
             title={label}
             about={
               isWrong ? (
-                <span className="problem">Enter an amount from 0 to 100,000, such as 49.90.</span>
+                <span className="problem">{problemWith(typed[kind])}</span>
               ) : (
                 <>
                   {note}
@@ -195,6 +216,7 @@ function CostList({ tools, typed, savedNow, onChange }: CostListProps) {
             end={
               <WithCurrency>
                 <input
+                  ref={replaceInitialZero}
                   className="input number amount"
                   inputMode="decimal"
                   placeholder="0.00"

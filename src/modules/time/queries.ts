@@ -63,8 +63,10 @@ export function unbilledEntries(ctx: TimeCtx): Entry[] {
     .filter((entry) => !isFixedPrice(ctx, entry));
 }
 
-/** The rate from the day of approval, or today's when there was none yet. */
+/** An unset rate follows Settings until an invoice takes the hours, and is then kept. */
 export function rateOf(ctx: TimeCtx, entry: Entry): number {
+  // Hours that version 0.1.0 put on an invoice have no rate of their own. The line cannot tell it:
+  // people put several visits on one line, or make it a flat price.
   return entry.rateCents ?? ctx.settings.hourlyRateCents;
 }
 
@@ -140,20 +142,29 @@ function present(ctx: TimeCtx, entry: Entry) {
 /** What only the office may know about an entry. */
 function presentForOffice(ctx: TimeCtx, entry: Entry) {
   const holder = ctx.claims.holder(refTo(entry));
+  const line = holder ? ctx.claims.line(refTo(entry)) : null;
   const isBillable =
+    !holder &&
     entry.state === "approved" &&
     entry.charge &&
     !isFixedPrice(ctx, entry) &&
     rateOf(ctx, entry) > 0;
   return {
     /** Null until approved, and for work the customer does not pay by the hour. */
-    billing: isBillable
-      ? { rateCents: rateOf(ctx, entry), amountCents: amountOf(ctx, entry) }
-      : null,
+    billing: line
+      ? {
+          // A flat price on the invoice is not a price per hour.
+          rateCents: line.quantity === entry.hours ? line.unitCents : null,
+          amountCents: line.amountCents,
+        }
+      : isBillable
+        ? { rateCents: rateOf(ctx, entry), amountCents: amountOf(ctx, entry) }
+        : null,
     approvedByName: entry.approvedBy ? ctx.base.person(entry.approvedBy).name : "",
     whyNotCorrect: whyNot(ctx, "correct", entry),
     aloneToCorrect: isAlone(ctx, "correct", entry),
     invoice: holder ? ctx.collect.describe(holder) : null,
+    billingCurrency: line?.currency ?? ctx.company.currency,
   };
 }
 

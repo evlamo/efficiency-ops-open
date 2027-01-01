@@ -1,13 +1,16 @@
 /* Draws the form of an action from the fields of its input. */
 import { type FormEvent, Fragment, type ReactNode, useRef, useState } from "react";
-import { type Field, findProblems, type Shape } from "../../core/fields.ts";
+import { type Field, farDays, findProblems, type Shape } from "../../core/fields.ts";
+import { useToday } from "../app-context.ts";
 import type { Acting } from "../data.tsx";
-import { SaveButton } from "./button.tsx";
+import { CancelContext } from "../kept.ts";
+import { Button, SaveButton } from "./button.tsx";
 import { FieldControl } from "./control.tsx";
 import { type Draft, toInput } from "./draft.ts";
-import { Notice, ProblemNotice } from "./feedback.tsx";
+import { BackAgain, Notice, ProblemNotice } from "./feedback.tsx";
 import { LineEditor } from "./line-editor.tsx";
 import { SavedNow } from "./saved-now.tsx";
+import { SavingFields } from "./saving-fields.tsx";
 import { useDraft } from "./use-draft.ts";
 
 interface FormProps<O> {
@@ -32,6 +35,14 @@ interface FormProps<O> {
   onDone(result: O): void;
   /** Shown above the buttons, kept up to date while typing. Gets the values as they would be sent. */
   summary?: (input: Record<string, unknown>) => ReactNode;
+  /** Only the explicit yes button sends the extra values. Enter and Save just ask. */
+  confirm?: (input: Record<string, unknown>) => {
+    question: ReactNode;
+    keep: string;
+    reset: [string, unknown];
+    accept: string;
+    extra: object;
+  } | null;
 }
 
 /** The first and usually most important text gets the full width. */
@@ -46,15 +57,32 @@ export function Form<O>(props: FormProps<O>) {
   const typing = useDraft({ shape, start, version: also?.version, problem, suggests, name });
   const { draft, savedNow, replaces } = typing;
   const [checked, setChecked] = useState<Record<string, string>>({});
+  const [asking, setAsking] = useState(false);
+  const confirmation = props.confirm?.(toInput(shape, draft));
   const [wasEarly, setWasEarly] = useState(false);
+  /** About a date far from today. Asked once, and the answer counts for that date only. */
+  const [question, setQuestion] = useState("");
+  const answered = useRef("");
+  const today = useToday();
   const form = useRef<HTMLFormElement>(null);
   const problems = { ...problem?.fields, ...checked };
 
   function change(name: string, value: unknown) {
     typing.change(name, value);
     setWasEarly(false);
+    setQuestion("");
+    setAsking(false);
     const others = Object.entries(checked).filter(([path]) => path.split(".")[0] !== name);
     setChecked(Object.fromEntries(others));
+  }
+
+  function clear() {
+    typing.clear();
+    setChecked({});
+    setQuestion("");
+    setAsking(false);
+    // The button that was pressed goes away with it.
+    form.current?.querySelector<HTMLElement>("input, select, textarea")?.focus();
   }
 
   function showProblems(found: Record<string, string>) {
@@ -64,7 +92,26 @@ export function Form<O>(props: FormProps<O>) {
     );
   }
 
-  async function send(event: FormEvent) {
+  /** Dates that were there before, such as the one of hours that are being edited, are not news. */
+  function askAbout(input: Record<string, unknown>): string {
+    if (!today) return "";
+    const saved = start as Record<string, unknown>;
+    return Object.entries(farDays(shape, input, today))
+      .filter(([name]) => input[name] !== saved[name])
+      .map(([, words]) => words)
+      .join(" ");
+  }
+
+  function sayYes() {
+    answered.current = question;
+    setQuestion("");
+    setAsking(false);
+    // This button goes away, so the keyboard goes back to the one it was asked for.
+    form.current?.querySelector<HTMLElement>("[type=submit]")?.focus();
+    form.current?.requestSubmit();
+  }
+
+  async function send(event: FormEvent, confirmed = false) {
     event.preventDefault();
     // A form in a dialog is inside the other form for React, though not on the page.
     event.stopPropagation();
@@ -72,11 +119,29 @@ export function Form<O>(props: FormProps<O>) {
     setWasEarly(isEarly);
     if (isEarly) return;
     const input = toInput(shape, draft);
-    const found = findProblems(shape, input);
+    const found = findProblems(shape, input, today);
     if (Object.keys(found).length > 0) return showProblems(found);
+    const unsure = askAbout(input);
+    if (unsure && unsure !== answered.current) return setQuestion(unsure);
+    if (confirmation && !confirmed) {
+      setAsking(true);
+      requestAnimationFrame(() => form.current?.querySelector<HTMLElement>("[data-keep]")?.focus());
+      return;
+    }
     const seen = typing.version === undefined ? {} : { version: typing.version };
     const saved = typing.sending();
-    const answer = await action.run({ ...input, ...also, ...seen } as never);
+    const answer = await action.run(
+      {
+        ...input,
+        ...also,
+        ...seen,
+        ...confirmation?.extra,
+      } as never,
+      typing.currency,
+      typing.form,
+    );
+    // The refreshed page may have a question that did not exist on the first read.
+    if (props.confirm) setAsking(!answer);
     if (!answer) return;
     saved();
     onDone(answer.result);
@@ -119,28 +184,69 @@ export function Form<O>(props: FormProps<O>) {
 
   return (
     <form className="form" ref={form} onSubmit={send} noValidate>
-      <ProblemNotice of={[action]} />
-      {groups
-        ? groups.map(({ title, fields }) => (
-            <section key={title} className="form-group">
-              <h2>{title}</h2>
-              <div className="fields">{fields.map(draw)}</div>
-            </section>
-          ))
-        : names.length > 0 && <div className="fields">{names.map(draw)}</div>}
-      {summary?.(toInput(shape, draft))}
-      <div role="alert" hidden={!wasEarly}>
-        {wasEarly && (
-          <Notice tone="warn">
-            The picture was still loading, so nothing was saved. Press the button again.
-          </Notice>
+      <SavingFields busy={action.busy}>
+        {typing.isBack && (
+          <BackAgain
+            onClear={clear}
+            save={typing.save}
+            settings={also?.version !== undefined && !suggests}
+          />
         )}
-      </div>
+        <ProblemNotice of={[action]} back={typing.isBack} />
+        {groups
+          ? groups.map(({ title, fields }) => (
+              <section key={title} className="form-group">
+                <h2>{title}</h2>
+                <div className="fields">{fields.map(draw)}</div>
+              </section>
+            ))
+          : names.length > 0 && <div className="fields">{names.map(draw)}</div>}
+        {summary?.(toInput(shape, draft))}
+        <div role="alert" hidden={!wasEarly}>
+          {wasEarly && (
+            <Notice tone="warn">
+              The picture was still loading, so nothing was saved. Press the button again.
+            </Notice>
+          )}
+        </div>
+        <div role="alert" hidden={!question}>
+          {question && (
+            <Notice tone="warn" action={<Button onClick={sayYes}>Yes, save it</Button>}>
+              {question} Is that right?
+            </Notice>
+          )}
+        </div>
+        {asking && confirmation && (
+          <div role="alert">
+            <Notice
+              tone="warn"
+              action={
+                <>
+                  <Button
+                    data-keep
+                    onClick={() => {
+                      change(...confirmation.reset);
+                      form.current?.querySelector<HTMLElement>("[type=submit]")?.focus();
+                    }}
+                  >
+                    {confirmation.keep}
+                  </Button>
+                  <SaveButton busy={action.busy} onClick={(event) => send(event, true)}>
+                    {confirmation.accept}
+                  </SaveButton>
+                </>
+              }
+            >
+              {confirmation.question}
+            </Notice>
+          </div>
+        )}
+      </SavingFields>
       <div className="actions">
         <SaveButton type="submit" look={look} busy={action.busy}>
           {submit}
         </SaveButton>
-        {cancel}
+        <CancelContext value={{ forget: typing.forget, busy: action.busy }}>{cancel}</CancelContext>
       </div>
     </form>
   );

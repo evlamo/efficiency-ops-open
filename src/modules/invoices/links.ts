@@ -1,8 +1,14 @@
 /* What Invoices adds to screens and modules it does not own. */
 import type { Lists, OfferCode } from "../../core/contract.ts";
 import { relativeDay } from "../../core/days.ts";
-import type { Attention, RecordSummary, RelatedTo } from "../../core/links.ts";
-import { formatMoney, sum, totalsOf } from "../../core/money.ts";
+import {
+  type Attention,
+  moneyFigures,
+  type RecordSummary,
+  type RelatedTo,
+} from "../../core/links.ts";
+import { formatMoney, lineCents, totalsOf } from "../../core/money.ts";
+import { currencyProblem } from "./currency.ts";
 import { type FullInvoice, fullInvoice, fullInvoices, unbilledLines } from "./queries.ts";
 import { STATE_TONES, STATES } from "./rules.ts";
 import type { InvoicesCtx, invoices } from "./schema.ts";
@@ -10,7 +16,15 @@ import type { InvoicesCtx, invoices } from "./schema.ts";
 /** The deal and job the demo guide follows. */
 const GUIDE_WORK = "pipeline/willow-lighting";
 
-function summarize({ id, number, toName, state, sentOn, balance }: FullInvoice): RecordSummary {
+function summarize({
+  id,
+  number,
+  toName,
+  state,
+  sentOn,
+  currency,
+  balance,
+}: FullInvoice): RecordSummary {
   return {
     ref: `invoices/${id}`,
     title: number || `Draft for ${toName}`,
@@ -18,6 +32,7 @@ function summarize({ id, number, toName, state, sentOn, balance }: FullInvoice):
     tone: STATE_TONES[balance.state],
     day: state === "draft" ? null : sentOn,
     amountCents: balance.totalCents,
+    currency,
   };
 }
 
@@ -32,10 +47,10 @@ function invoicesFor(ctx: InvoicesCtx, to: RelatedTo): FullInvoice[] {
 function lateInvoices(ctx: InvoicesCtx): Attention[] {
   return fullInvoices(ctx, { state: "sent" })
     .filter(({ balance }) => balance.state === "late")
-    .map(({ id, number, toName, dueOn, balance }) => ({
+    .map(({ id, number, toName, dueOn, currency, balance }) => ({
       ref: `invoices/${id}`,
       text: `${number} was due ${relativeDay(dueOn ?? ctx.today, ctx.today)}`,
-      detail: `${toName} still owes ${formatMoney(balance.owedCents, ctx.company.currency)}`,
+      detail: `${toName} still owes ${formatMoney(balance.owedCents, currency)}`,
       tone: "bad",
     }));
 }
@@ -78,15 +93,35 @@ function jobsToBill(ctx: InvoicesCtx): Attention[] {
 }
 
 export const lists: Lists<typeof invoices> = {
+  billedLine(ctx, id, ref) {
+    const invoice = ctx.tables.invoices.get(id);
+    const lines = invoice.lines.filter(({ workRef }) => workRef === ref);
+    const [line] = lines;
+    if (!line || lines.length !== 1) return null;
+    const currency = invoice.state === "draft" ? ctx.company.currency : invoice.currency;
+    const { quantity, unitCents } = line;
+    return { currency, quantity, unitCents, amountCents: lineCents(line) };
+  },
+  currencyAmounts: (ctx) =>
+    ctx.tables.invoices.list({ state: "draft" }).map(({ id, lines, version }) => ({
+      kind: "Draft invoices",
+      id,
+      revision: version,
+      cents: lines.find((line) => line.unitCents !== 0)?.unitCents ?? 0,
+    })),
+
   attention: (ctx) => [...lateInvoices(ctx), ...jobsToBill(ctx)],
 
   figures(ctx) {
     const sent = fullInvoices(ctx, { state: "sent" });
-    const owed = sum(sent.map(({ balance }) => balance.owedCents));
+    const owed = sent.map(({ currency, balance }) => ({ currency, cents: balance.owedCents }));
     const unbilled = ctx.base.customers().flatMap(({ id }) => unbilledLines(ctx, id));
-    const ready = totalsOf(unbilled, 0).subtotalCents;
+    const ready = totalsOf(
+      unbilled.filter(({ ref }) => !currencyProblem(ctx, ref)),
+      0,
+    ).subtotalCents;
     return [
-      { label: "Still owed to you", value: owed, kind: "money", path: "invoices" },
+      ...moneyFigures(owed, { label: "Still owed to you", path: "invoices" }),
       {
         label: "Work ready to bill",
         value: ready,

@@ -3,7 +3,7 @@ import { createEngine, randomId, type Who } from "../core/engine.ts";
 import { check, email, text } from "../core/fields.ts";
 import { Refusal } from "../core/refusal.ts";
 import { type Config, readConfig } from "./config.ts";
-import { backUp, hasData, openData, openFile, restore } from "./data.ts";
+import { backUp, backupFailed, hasData, openData, openFile, restore } from "./data.ts";
 import { createLogins } from "./logins.ts";
 import { loadModules } from "./modules.ts";
 import { startServer } from "./server.ts";
@@ -30,9 +30,17 @@ async function start(config: Config): Promise<void> {
 
 function backup({ dataFolder }: Config): void {
   if (!hasData(dataFolder)) throw new Error(`There is no data in ${dataFolder} yet.`);
-  const db = openFile(dataFolder);
-  console.log(`Saved a copy to ${backUp(db, dataFolder)}`);
-  db.close();
+  let db: ReturnType<typeof openFile>;
+  try {
+    db = openFile(dataFolder);
+  } catch (error) {
+    backupFailed(error, dataFolder);
+  }
+  try {
+    console.log(`Saved a copy to ${backUp(db, dataFolder)}`);
+  } finally {
+    db.close();
+  }
 }
 
 function restoreCopy({ dataFolder }: Config, [copy]: string[]): void {

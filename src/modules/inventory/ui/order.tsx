@@ -56,8 +56,8 @@ export function OrderPage({ order }: { order: FoundOrder }) {
             of={{
               Part: <a href={hrefTo(`inventory/${order.partId}`)}>{order.partName}</a>,
               "Requested by": order.askedByName,
-              "Unit cost": <Money cents={order.unitCents} />,
-              Total: <Money cents={order.totalCents} />,
+              "Unit cost": <Money cents={order.unitCents} currency={order.currency} />,
+              Total: <Money cents={order.totalCents} currency={order.currency} />,
               "Decided by": order.decidedByName,
               Reason: order.answer,
             }}

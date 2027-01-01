@@ -17,7 +17,7 @@ Copying hours and parts into a document, a spreadsheet of who has paid, and work
 ## Rules worth knowing
 
 - **Work is billed once.** From the moment a draft holds it, no other invoice can take it. Deleting the draft, taking the work off, or voiding the invoice makes it ready to bill again.
-- **A sent invoice never changes.** It keeps the customer's name and address, the tax and the payment instructions as they were that day. To correct one, void it and make a new one. The voided one stays, with its number.
+- **A sent invoice never changes.** It keeps the customer's name and address, your company's name, address, phone, email and currency, the tax and the payment instructions as they were that day. Only your logo is always the current one. To correct one, void it and make a new one. The voided one stays, with its number.
 - **Only sent invoices get a number,** so a deleted draft leaves no gap.
 - **A quote is billed whole,** at the tax rate the customer accepted. An invoice has one tax rate, so work taxed at another rate goes on an invoice of its own.
 - **Payments are never edited or removed.** Undoing one adds a second entry with the opposite amount and the reason. A payment cannot be more than what is owed, dated before the invoice, or dated in the future.
@@ -41,6 +41,8 @@ A job added by hand with a fixed price has no quote to offer. Once it is done, T
 
 ## What it does not do
 
-It sends no email or reminders, takes no card payments and does not connect to a bank or to bookkeeping software. It has no repeating invoices, credit notes, deposits or late fees, and it works in one currency.
+It sends no email or reminders, takes no card payments and does not connect to a bank or to bookkeeping software. It has no repeating invoices, credit notes, deposits or late fees, and it works in one currency at a time. If you change the currency in Settings, sent invoices keep theirs, and Today shows what is owed in each.
+
+Settings asks before relabeling amounts, including unbilled hours, expenses, parts and drafts. There is no conversion: $50.00 becomes €50.00. Check the counts and example before you agree. To bill an agreed price, switch back to the currency on the quote. To agree a new price instead, delete any draft holding the deal, reopen the deal and send a revised quote.
 
 No real company has used this module yet.

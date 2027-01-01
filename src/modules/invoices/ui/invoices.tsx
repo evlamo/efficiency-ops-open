@@ -90,6 +90,7 @@ const INVOICE_COLUMNS = [
   "Total",
   "Paid",
   "Owed",
+  "Currency",
 ];
 const invoiceRow = (invoice: Invoice) => [
   invoice.number,
@@ -102,6 +103,7 @@ const invoiceRow = (invoice: Invoice) => [
   invoice.totalCents / 100,
   invoice.paidCents / 100,
   invoice.owedCents / 100,
+  invoice.currency,
 ];
 
 interface InvoicesProps {
@@ -129,7 +131,12 @@ function Invoices({ of, view, all }: InvoicesProps) {
                   <Badge tone={STATE_TONES[invoice.state]}>{STATES[invoice.state]}</Badge>
                 )
               }
-              end={<Money cents={invoice.owedCents || invoice.totalCents} />}
+              end={
+                <Money
+                  cents={invoice.owedCents || invoice.totalCents}
+                  currency={invoice.currency}
+                />
+              }
             />
           )}
         </Rows>
@@ -146,7 +153,8 @@ function Invoices({ of, view, all }: InvoicesProps) {
 }
 
 /** The amount of a row is what is still owed, so a part that was paid is said here. */
-function About({ number, dueOn, state, sentOn, paidCents, firstLine, lineCount }: Invoice) {
+function About(invoice: Invoice) {
+  const { number, dueOn, state, sentOn, paidCents, currency, firstLine, lineCount } = invoice;
   const dayText = useDayText();
   if (state === "draft") {
     if (lineCount === 0) return "No lines yet";
@@ -158,22 +166,31 @@ function About({ number, dueOn, state, sentOn, paidCents, firstLine, lineCount }
       {number}, due {whole(dayText(dueOn ?? ""))}
       {paidCents > 0 && (
         <>
-          , <Money cents={paidCents} /> paid
+          , <Money cents={paidCents} currency={currency} /> paid
         </>
       )}
     </>
   );
 }
 
-const PAYMENT_COLUMNS = ["Invoice", "Customer", "Paid on", "Amount", "How", "Reference"];
-const paymentRow = ({ number, customerName, paidOn, amountCents, method, note }: Payment) => [
+const PAYMENT_COLUMNS = [
+  "Invoice",
+  "Customer",
+  "Paid on",
+  "Amount",
+  "How",
+  "Reference",
+  "Currency",
+];
+const paymentRow = ({
   number,
   customerName,
   paidOn,
-  amountCents / 100,
+  amountCents,
   method,
   note,
-];
+  currency,
+}: Payment) => [number, customerName, paidOn, amountCents / 100, method, note, currency];
 
 function Payments({ of }: { of: Payment[] }) {
   const dayText = useDayText();
@@ -181,12 +198,12 @@ function Payments({ of }: { of: Payment[] }) {
   return (
     <>
       <Rows of={of.toReversed()} keyOf={({ id }) => id}>
-        {({ invoiceId, number, customerName, paidOn, amountCents, method }) => (
+        {({ invoiceId, number, customerName, paidOn, amountCents, method, currency }) => (
           <Row
             to={`invoices/${invoiceId}`}
             title={customerName}
             about={[number, method, dayText(paidOn)].join(", ")}
-            end={<Money cents={amountCents} />}
+            end={<Money cents={amountCents} currency={currency} />}
           />
         )}
       </Rows>

@@ -60,6 +60,48 @@ test("a discount is approved, the quote won, the job billed and the invoice paid
   await expect(page.getByRole("button", { name: "Mark as sent" })).toBeVisible();
 });
 
+test("the first screen says what this is, that it is free, and where the code is", async ({
+  page,
+}) => {
+  const watched = watch(page);
+  for (const width of [1366, 390, 320]) {
+    await page.setViewportSize({ width, height: 768 });
+    await page.goto(DEMO);
+    await expect(page.getByRole("heading", { name: "Today" })).toBeVisible();
+    const about = page.getByRole("region", { name: "Demo" }).getByText(/^Efficiency Ops is free/);
+    await expect(about).toBeInViewport({ ratio: 1 });
+    await expect(about).toContainText("open source office software");
+    await expect(about).toContainText("made-up company");
+    const link = about.getByRole("link", { name: "Get it on GitHub" });
+    await expect(link).toHaveAttribute("href", "https://github.com/evlamo/efficiency-ops-open");
+    const sideways = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(sideways).toBe(0);
+    await watched.check();
+  }
+});
+
+test("the page source has a title, a description and a picture for a link preview", async ({
+  request,
+}) => {
+  const source = await (await request.get(DEMO)).text();
+  const contentOf = (name: string) =>
+    new RegExp(`<meta (?:name|property)="${name}" content="([^"]+)"`).exec(source)?.[1] ?? "";
+  expect(source).not.toContain("<title>Loading</title>");
+  expect(source).toMatch(/<title>Efficiency Ops: [^<]*open source[^<]*<\/title>/);
+  expect(contentOf("description")).toContain("open source");
+  expect(contentOf("og:title")).toContain("Efficiency Ops");
+  expect(contentOf("og:description")).toBe(contentOf("description"));
+  // A preview needs a whole address. The file is part of the build.
+  const picture = new URL(contentOf("og:image"));
+  expect(picture.href).toBe("https://evlamo.github.io/efficiency-ops-open/preview.png");
+  const answer = await request.get(`${DEMO}preview.png`);
+  expect(answer.headers()["content-type"]).toBe("image/png");
+  const file = await answer.body();
+  expect([file.readUInt32BE(16), file.readUInt32BE(20)]).toEqual([1200, 630]);
+});
+
 test("the page says that it is loading while the program is on its way", async ({ page }) => {
   const watched = watch(page);
   let letThrough = () => {};

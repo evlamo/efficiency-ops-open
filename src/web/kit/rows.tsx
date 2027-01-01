@@ -71,7 +71,11 @@ export function RecordRows({ of }: { of: readonly RecordSummary[] }) {
           about={record.day && dayText(record.day)}
           state={<Badge tone={record.tone}>{record.state}</Badge>}
           end={
-            record.amountCents === undefined ? record.note : <Money cents={record.amountCents} />
+            record.amountCents === undefined ? (
+              record.note
+            ) : (
+              <Money cents={record.amountCents} currency={record.currency} />
+            )
           }
         />
       )}

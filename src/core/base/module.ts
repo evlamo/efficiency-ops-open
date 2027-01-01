@@ -38,7 +38,8 @@ function attention(ctx: Ctx<typeof base>): Attention[] {
       .workOf(job)
       .filter((line) => line.ref === job.sourceRef && !line.holder);
     if (quote.length === 0) return [];
-    const price = formatMoney(totalsOf(quote, 0).subtotalCents, ctx.company.currency);
+    const currency = ctx.collect.currencyOf(job.sourceRef) ?? ctx.company.currency;
+    const price = formatMoney(totalsOf(quote, 0).subtotalCents, currency);
     return {
       ref: `jobs/${job.id}`,
       text: `${job.number} was canceled, but its deal is still won`,

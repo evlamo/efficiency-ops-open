@@ -54,6 +54,22 @@ function historyOf(company: TestCompany, id: string): string[] {
   return lines.map(({ text }) => text).reverse();
 }
 
+test("a contract can run for decades, but not to a year typed as 27", () => {
+  const company = testCompany();
+  const refused = (fields: Record<string, string>) => (error: unknown) => {
+    assert.ok(error instanceof Refusal);
+    assert.deepEqual(error.fields, fields);
+    return true;
+  };
+  const words = "Apr 9, 0027. Did you mean 2027?";
+  const add = (renewsOn: string): { id: string } =>
+    company.as("manager", "renewals.add", { ...FORM, renewsOn });
+  assert.throws(() => add("0027-04-09"), refused({ renewsOn: words }));
+  const { id } = add("2066-03-10");
+  const cancel = { id, version: 1, endsOn: "0027-04-09", reason: "Moved" };
+  assert.throws(() => company.as("manager", "renewals.cancel", cancel), refused({ endsOn: words }));
+});
+
 function today(company: TestCompany, role: Role = "manager") {
   const result: { attention: Attention[]; figures: { value: Figure[] }[] } = company.as(
     role,
@@ -160,7 +176,7 @@ describe("adding and editing", () => {
     company.wait(60);
     act(company, "edit", id, { ...FORM, name: "Books" });
     assert.equal(open(company, id).contract.name, "Books");
-    const past = { ...FORM, renewsOn: "0000-01-05" };
+    const past = { ...FORM, renewsOn: "2026-01-05" };
     assertRefused(company, () => act(company, "edit", id, past), invalid(PAST));
   });
 
@@ -195,12 +211,14 @@ describe("adding and editing", () => {
   test("writes down what changed", () => {
     const company = testCompany();
     const id = add(company);
-    act(company, "edit", id, { ...FORM, name: "Books" });
+    act(company, "edit", id, { ...FORM, name: "Books", termMonths: 1 });
     act(company, "edit", id, { ...FORM, costCents: 540_00, renewsOn: "2026-05-01" });
     assert.deepEqual(historyOf(company, id), [
       "Added, renews on Apr 9, 2026",
-      "Changed the details",
-      "Changed the details, and the date from Apr 9, 2026 to May 1, 2026",
+      'Changed the details. Name was "Bookkeeping software", is now "Books". ' +
+        'Months per term was "12", is now "1"',
+      "Changed the details, and the date from Apr 9, 2026 to May 1, 2026. " +
+        'Name was "Books", is now "Bookkeeping software". Months per term was "1", is now "12"',
       "Cost per term changed from $480.00 to $540.00",
     ]);
   });
@@ -513,7 +531,7 @@ describe("the sample", () => {
   const read = (now: Date) => {
     const { engine, owner } = sampleAt(now);
     const run = (name: string, input: object = {}) =>
-      engine.run(owner, "renewals", name, input) as never;
+      engine.run(owner, "renewals", name, input, undefined, undefined, "USD") as never;
     const all: { contracts: ContractFacts[]; yearlyCents: number } = run("contracts");
     return { run, all };
   };
@@ -554,7 +572,7 @@ describe("the sample", () => {
     const dana = { companyId: "sample", personId: "dana" };
     const run = (name: string, input: object = {}) => {
       const [moduleId = "", operation = ""] = name.split(".");
-      return engine.run(dana, moduleId, operation, input) as never;
+      return engine.run(dana, moduleId, operation, input, undefined, undefined, "USD") as never;
     };
     const mine = () => {
       const { attention }: { attention: Attention[] } = run("base.today");

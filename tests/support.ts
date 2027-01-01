@@ -78,7 +78,20 @@ export function testCompany(options: TestOptions = {}): TestCompany {
     const [moduleId = "", name = ""] = operation.split(".");
     // Results differ per operation, so each test says what it expects by how it uses the result.
     const seen = justRead({ engine, storage, owner }, operation, input);
-    return engine.run(people[role], moduleId, name, seen, receiptKey) as never;
+    const paper =
+      operation === "invoices.recordPayment" && "id" in input
+        ? storage.find(companyId, "invoices_invoices", String(input.id))
+        : undefined;
+    const shown = paper?.currency ?? storage.find(companyId, "base_company", "company")?.currency;
+    return engine.run(
+      people[role],
+      moduleId,
+      name,
+      seen,
+      receiptKey,
+      undefined,
+      String(shown),
+    ) as never;
   };
   const addPerson = (role: Role, name: string): Who => {
     const input = { name, role, email: `${role}@example.com` };

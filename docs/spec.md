@@ -13,7 +13,7 @@ It is not for: shops that sell mostly online, companies that need payroll or tax
 
 ## The two ways to use it
 
-- **Demo.** Open a link. No account, no server. A made-up company, Marlpit Electric & Air, is already set up. The rules are the real ones. Changes stay in that browser. A reset button puts everything back. A bar at the top always has the three things worth trying: view as someone else, choose modules, reset.
+- **Demo.** Open a link. No account, no server. A made-up company, Marlpit Electric & Air, is already set up. The rules are the real ones. Changes stay in that browser. A reset button puts everything back. A bar at the top always says what this is and where to get it, and has the three things worth trying: view as someone else, choose modules, reset. A company's own install has none of this.
 - **Your own server.** One command starts it, all data sits in one file, everyone signs in with their own password. It needs someone comfortable with a server for the first setup, and the docs say so.
 
 ## What "clean" means here
@@ -44,6 +44,9 @@ Roles are fixed in this version. Every rule is checked where the change happens,
 - **Jobs.** The thread that ties modules together. A job page shows the panels of whichever modules are on.
 - **History.** Who changed what and when. No one can edit it. On the History page, which only owners see, each line also names its record.
 - **Settings.** Brand (company name, light and dark logo, accent color, browser tab title and icon), address, time zone, currency, tax. Modules on or off. People. Each module's own settings.
+  - Only an owner can change currency. If there are amounts to relabel, Save shows counts and an example, even for modules that are off. Keep the old currency or confirm the change. If the amounts change before you confirm, check again. History records the change. No amounts are converted.
+  - Check approved hours, billed or not, part uses, expenses, parts and their prices, draft quotes and invoices, contracts, saved rates and limits, and tool and running costs. Sent papers, agreed prices, orders and requests keep their currency. A draft quote keeps its tax rate until you edit and save it.
+  - Counts are entries, not hours worked. Billed hours, hours on fixed-price jobs and hours not charged are listed separately when they have a price. Billing them later uses the new currency, not a conversion. A revision of a sent quote is a new draft at the current currency.
 - **About.** What this software is, its license and the licenses of what it uses. The only page that always names the product.
 - **What you pay now.** Enter what you pay per month for each type of tool, and see the yearly total next to the hosting and upkeep this would cost you, and whether this replaces that kind of tool fully, partly or not at all. Prices of other tools are not listed.
 
@@ -94,7 +97,7 @@ A number stays with its story, so they are not in order everywhere.
 
 **Invoices**
 18. Make a draft from a customer, a job or a won deal. _Pass: with a module on that has unbilled work, those lines can be added; the same work can never sit on two live invoices._
-19. Send it. _Pass: it gets the next number, with no gaps, and its lines, customer details and tax are frozen._
+19. Send it. _Pass: it gets the next number, with no gaps, and its lines, customer details, tax, and your own name, address and currency are frozen._
 20. Record payments. _Pass: part payments work; paying more than is owed is refused; the balance is never stored separately from the payments._
 21. A mistake is corrected in the open. _Pass: a payment is undone with a reason and both entries stay; a sent invoice is voided with a reason, never edited or deleted, and only once no payment stands on it; its work becomes billable again._
 22. Print it, or save it as a PDF. _Pass: one clean page with company name, logo and color, and no menus._
@@ -108,6 +111,10 @@ A number stays with its story, so they are not in order everywhere.
 35. Log hours on a job in quarter hours. _Pass: today's visits are offered as a starting point when Scheduling is on._
 36. Someone else approves the hours. _Pass: no one approves their own; approved hours cannot be edited._
 37. Hours reach an invoice once. _Pass: the same entry on a second live invoice is refused._
+
+The hours page shows the invoice line's amount before tax and currency, even after a manual edit. It shows the rate only while the line has the same number of hours. Hours worked do not change if the invoice quantity changes.
+
+Removing the line, deleting the draft or voiding the invoice frees the original hours. They keep the approved rate. If none was set, they use Settings until billed, then keep the rate they were billed at. Nothing done to the invoice line changes that rate: two hours billed at $95 and edited to a flat $250 are offered again at $190. Hours that version 0.1.0 billed without keeping a rate use Settings when they are freed, as they did in 0.1.0, because the line cannot tell which part of its price was theirs. To change the rate, reopen the hours. A new approval uses the rate shown then.
 
 **Expenses**
 38. Submit an expense with a photo. _Pass: over the limit it asks for approval; under it, it goes through._
@@ -133,16 +140,19 @@ A number stays with its story, so they are not in order everywhere.
 45. What was on an older screen never lands on a newer record. _Pass: every action that changes, decides on, bills, sends or deletes something carries what the person saw, and is refused with nothing written when that changed; a test walks over all actions._
 46. A yes is for exactly what the page showed. _Pass: when the job, its customer or who pays changes, also while the module is off, the request shows the new facts and an older page cannot approve it. After such a refusal the reason stays, and a second press within one second changes nothing: tried with the mouse and with Enter on approving, sending, a payment and an older form, and on an older form in the demo._
 47. The same payment is not recorded twice by accident. _Pass: when someone else was first, the save is refused and the first payment is shown, also when Enter is pressed twice; a second real one of the same amount can still be added._
-48. A refusal loses no typed text and puts nothing old back. _Pass: the text stays, what is saved now is shown next to it, and pressing again saves it. Fields, and lines of a quote or a draft invoice, that the person did not touch keep what someone else saved; where lines cannot be told apart, the form says that saving replaces them all. The text also stays when another tab of the demo sends or deletes the record, or turns the module off. When the session ended while typing, it comes back for the same person in the same tab, and for nobody else; a reload loses it._
+48. A refusal loses no typed text and puts nothing old back. _Pass: the text stays, what is saved now is shown next to it, and pressing again saves it. Fields, and lines of a quote or a draft invoice, that the person did not touch keep what someone else saved; where lines cannot be told apart, the form says that saving replaces them all. The text also stays when another tab of the demo sends or deletes the record, or turns the module off. When the person left the page or the session ended while typing, it comes back for the same person in the same tab, and for nobody else; a reload loses it, and the browser asks first._
 49. A form is saved only under the name on the screen. _Pass: after someone else signs in in the same browser, or is chosen in another tab of the demo, the save is refused and says who that is._
-50. A lost answer does not lead to a second record. _Pass: pressing again saves once; with corrected text it says what was saved the first time and saves nothing more. Someone who works alone can take the next step at once._
+50. A lost answer stays with the person in this tab. _Pass: retrying the same save uses its number, even after Back or signing back in. A correction checks the first save without sending the change. A late answer says what happened. Clear starts a separate entry, not a cancellation. Reload, closing the tab or pressing Sign out ends this protection. Passwords and sign-in links are not kept._
 51. Two tabs of the demo that save at the same moment both keep what they saved. _Pass: ten rounds of two saves at once, with nothing missing. In a browser that cannot let tabs take turns, a save that was written over is not called saved._
+
 52. A demo that starts over after an update says so. _Pass: the page says what is gone, and a reload does not say it again._
-53. A double click does one thing. _Pass: two real clicks at one place, or Enter twice, 80 to 400 ms apart, reimburse one person, approve the hours of one person, send a quote on a phone without winning it, and mark a job as done without opening it again. Two presses that are both meant still count: at another place, after typing, or after 0.7 seconds._
+53. A double click does one thing. _Pass: two real clicks at one place, or Enter twice, 80 to 400 ms apart, reimburse one person, approve the hours of one person, send a quote on a phone without winning it, and mark a job as done without opening it again. Two presses that are both meant still count: at another place, after typing, or after 0.7 seconds. While a save is under way the same button does nothing, however long that takes, and it works again after a refusal or a lost connection._
+
+54. A money save needs the currency shown, including on lines and in module settings. _Pass: a payment uses the sent invoice's currency. If the currency changed, check the amounts under the new sign and save again. A page from before this rule is told to copy what was typed and reload. Tried with an expense in the demo and on the server, including a delayed server request, and with a rate and a draft invoice line on the server. The invoice work picker also checks the price before tax for each selection._
 
 **Look and feel**
-29. Works on a phone, in light and dark, and with a keyboard. _Pass: no sideways scroll at 375 px, no automatic accessibility failures, main path done with the keyboard only._
-30. A second, very different brand reaches everything: sign-in, invite, menu, browser tab, Today, quotes, invoices, exported files, error pages. _Pass: a test applies one, opens every screen and printed page, and finds no trace of the default brand outside About; any accent color stays readable in light and dark; without a logo the name is shown as text._
+29. Works on a phone, in light and dark, and with a keyboard. _Pass: on the pages that the browser tests open, no sideways scroll at 320 px and no automatic accessibility failures. Not tested automatically: the main path with only the keyboard, and phone width on every page._
+30. A second, very different brand reaches everything: sign-in, invite, menu, browser tab, Today, quotes, invoices, exported files, error pages. _Pass: a test applies one and opens the setup, invite and sign-in pages; any accent color stays readable in light and dark; without a logo the name is shown as text. Not tested automatically: a second brand on every screen and printed page after signing in._
 31. Loading, empty and error states are designed. _Pass: each list shows a helpful first step when empty; a lost server says so and keeps what was typed._
 
 **Taking your data out**
@@ -159,7 +169,7 @@ A number stays with its story, so they are not in order everywhere.
 
 ## Out of scope
 
-Card payments, bank links, payroll, tax filing, sending email or texts, phone apps, AI features, custom roles, more than one currency per company, more than one tax per invoice, credit notes and refunds, importing from other tools, a direct link to accounting software (the CSV files are the hand-over), calendar feeds, search across everything.
+Card payments, bank links, payroll, tax filing, sending email or texts, phone apps, AI features, custom roles, more than one currency at a time, more than one tax per invoice, credit notes and refunds, importing from other tools, a direct link to accounting software (the CSV files are the hand-over), calendar feeds, search across everything.
 
 ## Honest limits to state in the docs
 

@@ -79,10 +79,8 @@ function Customers({ customers, hours, amountCents, hoursWithoutRate }: Unbilled
     <>
       {hoursWithoutRate > 0 && (
         <Notice tone="warn" action={settings}>
-          No hourly rate is set, so{" "}
-          {hoursWithoutRate === hours
-            ? "nothing can be billed."
-            : `${hoursText(hoursWithoutRate)} here cannot be billed.`}
+          {hoursText(hoursWithoutRate)} cannot be billed without an hourly rate. Set one in
+          Settings.
         </Notice>
       )}
       {hoursWithoutRate === 0 && !isOn("invoices") && (

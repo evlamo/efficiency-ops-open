@@ -61,7 +61,9 @@ test("nobody reaches another company, whichever ids they send", () => {
     for (const id of ids.filter(
       (candidate) => !moduleIds.includes(candidate) && candidate !== "company",
     )) {
-      const outcome = attempt(() => engine.run(stranger, moduleId, name, exampleInput(input, id)));
+      const outcome = attempt(() =>
+        engine.run(stranger, moduleId, name, exampleInput(input, id), undefined, undefined, "USD"),
+      );
       if (!("result" in outcome)) continue;
       const shown = JSON.stringify(outcome.result ?? null);
       assert.ok(!shown.includes("Marlpit") && shown.length < 400, `${moduleId}.${name}: ${shown}`);

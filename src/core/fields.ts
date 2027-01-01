@@ -2,7 +2,7 @@
  * One description of a value is used three times: to check what people send,
  * to create the database column, and to draw the form.
  */
-import { isDay, isTime } from "./days.ts";
+import { addYears, type Day, formatDay, isDay, isTime } from "./days.ts";
 import { Refusal } from "./refusal.ts";
 
 export type FieldKind =
@@ -40,6 +40,9 @@ export interface Field<T = unknown> {
   readonly max?: number;
   /** Gives a number plus and minus buttons that go this far. Rules are for the action to check. */
   readonly step?: number;
+  /** A form asks once if a "day" further than this from today is right. It is never refused for it. */
+  readonly yearsBack?: number;
+  readonly yearsAhead?: number;
   /** Stored value to shown words, for a "choice". */
   readonly options?: Readonly<Record<string, string>>;
   readonly to?: SharedKind;
@@ -73,6 +76,12 @@ interface TextOptions {
   max?: number;
   initial?: string;
   autofill?: string;
+}
+
+interface DayOptions {
+  hint?: string;
+  yearsBack?: number;
+  yearsAhead?: number;
 }
 
 interface NumberOptions {
@@ -130,7 +139,7 @@ export function whole(label: string, options: NumberOptions = {}): Field<number>
   return number("whole", label, options);
 }
 
-export function day(label: string, options: TextOptions = {}): Field<string> {
+export function day(label: string, options: DayOptions = {}): Field<string> {
   return { kind: "day", label, optional: false, initial: "", ...options };
 }
 
@@ -215,6 +224,12 @@ const PICTURE_STARTS: Readonly<Record<string, string>> = {
 };
 
 function problemWithNumber(field: Field, value: unknown): string | null {
+  // A form leaves what it could not read as it was typed.
+  const hasComma = typeof value === "string" && /\d,|,\d/.test(value);
+  if (hasComma && HUNDREDTHS.includes(field.kind)) {
+    const point = "Use a point, like 12.50.";
+    return /\.\d{3},/.test(value) ? `${point} Write 1.250,50 as 1250.50.` : point;
+  }
   if (typeof value !== "number" || !Number.isSafeInteger(value)) return "Enter a number.";
   const shown = (limit: number) => (HUNDREDTHS.includes(field.kind) ? limit / 100 : limit);
   if (field.min !== undefined && value < field.min) return `Must be at least ${shown(field.min)}.`;
@@ -231,12 +246,49 @@ function problemWithPicture(value: string): string | null {
     : null;
 }
 
-function problemWithText(field: Field, value: string): string | null {
+/** Nothing in the app is older than this, so an earlier year is one typed as "26". */
+const FIRST_DAY = "2000-01-01";
+
+/** The year someone meant with 0026. This year when that is not a likely one either. */
+function meantYear({ yearsAhead = 10 }: Field, day: Day, today: Day): number {
+  const thisYear = Number(today.slice(0, 4));
+  const year = 2000 + Number(day.slice(2, 4));
+  return year >= thisYear - 10 && year <= thisYear + yearsAhead ? year : thisYear;
+}
+
+function problemWithDay(field: Field, value: string, today: Day | undefined): string | null {
+  if (!isDay(value)) return "Pick a date.";
+  if (!today || value >= FIRST_DAY) return null;
+  return `${formatDay(value, true)}. Did you mean ${meantYear(field, value, today)}?`;
+}
+
+/** What to ask about days that are right, but far enough from today to be a slip. By field name. */
+export function farDays(
+  shape: Shape,
+  input: Readonly<Record<string, unknown>>,
+  today: Day,
+): Record<string, string> {
+  const found: Record<string, string> = {};
+  for (const [name, { kind, yearsBack, yearsAhead }] of Object.entries(shape)) {
+    const value = input[name];
+    if (kind !== "day" || typeof value !== "string" || !isDay(value)) continue;
+    const years = (count: number) => (count === 1 ? "a year" : `${count} years`);
+    const isFar = (limit: string) => `${formatDay(value, true)} is more than ${limit}.`;
+    if (yearsBack !== undefined && value < addYears(today, -yearsBack)) {
+      found[name] = isFar(`${years(yearsBack)} ago`);
+    } else if (yearsAhead !== undefined && value > addYears(today, yearsAhead)) {
+      found[name] = isFar(`${years(yearsAhead)} from now`);
+    }
+  }
+  return found;
+}
+
+function problemWithText(field: Field, value: string, today?: Day): string | null {
   switch (field.kind) {
     case "email":
       return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) ? null : "Enter a full email address.";
     case "day":
-      return isDay(value) ? null : "Pick a date.";
+      return problemWithDay(field, value, today);
     case "time":
       return isTime(value) ? null : "Enter a time.";
     case "color":
@@ -266,13 +318,14 @@ function readValue(
   value: unknown,
   path: string,
   problems: Record<string, string>,
+  today?: Day,
 ): unknown {
   if (isBlank(value)) {
     if (!field.optional) problems[path] = field.kind === "ref" ? "Pick one." : "This is required.";
     return field.initial;
   }
   if (field.kind === "data") return value;
-  if (field.kind === "list") return readList(field, value, path, problems);
+  if (field.kind === "list") return readList(field, value, path, problems, today);
   let problem: string | null;
   let result = value;
   if (field.kind === "flag") {
@@ -281,7 +334,7 @@ function readValue(
     problem = problemWithNumber(field, value);
   } else if (typeof value === "string") {
     result = value.trim();
-    problem = problemWithText(field, value.trim());
+    problem = problemWithText(field, value.trim(), today);
   } else {
     problem = "Must be text.";
   }
@@ -294,6 +347,7 @@ function readList(
   value: unknown,
   path: string,
   problems: Record<string, string>,
+  today?: Day,
 ): unknown {
   if (!Array.isArray(value)) {
     problems[path] = "Must be a list.";
@@ -302,33 +356,42 @@ function readList(
   if (value.length < (field.min ?? 0)) problems[path] = "Add at least one line.";
   if (value.length > (field.max ?? 200)) problems[path] = `Use at most ${field.max} lines.`;
   return value.map((item, index) =>
-    readShape(field.item ?? {}, item, `${path}.${index}.`, problems),
+    readShape(field.item ?? {}, item, `${path}.${index}.`, problems, today),
   );
 }
 
-function readShape(shape: Shape, input: unknown, prefix: string, problems: Record<string, string>) {
+function readShape(
+  shape: Shape,
+  input: unknown,
+  prefix: string,
+  problems: Record<string, string>,
+  today?: Day,
+) {
   const given = (typeof input === "object" && input !== null ? input : {}) as Record<
     string,
     unknown
   >;
   const result: Record<string, unknown> = {};
   for (const [key, field] of Object.entries(shape)) {
-    result[key] = readValue(field, given[key], prefix + key, problems);
+    result[key] = readValue(field, given[key], prefix + key, problems, today);
   }
   return result;
 }
 
-/** Problems by field path. Empty when the input is fine. Used by forms before sending. */
-export function findProblems(shape: Shape, input: unknown): Record<string, string> {
+/**
+ * Problems by field path. Empty when the input is fine. Used by forms before sending.
+ * Without the day of today, a day may be in any year.
+ */
+export function findProblems(shape: Shape, input: unknown, today?: Day): Record<string, string> {
   const problems: Record<string, string> = {};
-  readShape(shape, input, "", problems);
+  readShape(shape, input, "", problems, today);
   return problems;
 }
 
 /** Returns the checked values, without anything the shape does not name. Refuses if a field is wrong. */
-export function check<S extends Shape>(shape: S, input: unknown): Infer<S> {
+export function check<S extends Shape>(shape: S, input: unknown, today?: Day): Infer<S> {
   const problems: Record<string, string> = {};
-  const result = readShape(shape, input, "", problems);
+  const result = readShape(shape, input, "", problems, today);
   if (Object.keys(problems).length > 0) {
     throw new Refusal("invalid", "Some fields need another look.", problems);
   }

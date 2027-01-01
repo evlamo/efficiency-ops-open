@@ -93,6 +93,13 @@ describe("handing in a cost", () => {
     assertAddRefused(company, { day: "2026-03-11" }, { day: words });
   });
 
+  test("takes an old receipt, and no year typed as 26", () => {
+    const company = openCompany();
+    addCost(company, "field", { day: "2025-01-10" });
+    const words = "Mar 9, 0026. Did you mean 2026?";
+    assertAddRefused(company, { day: "0026-03-09" }, { day: words });
+  });
+
   test("needs a job that is open before the customer can be charged", () => {
     const company = openCompany();
     const words = "Pick a job first. The customer comes from the job.";

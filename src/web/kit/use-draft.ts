@@ -1,7 +1,8 @@
 /* What is being typed, kept safe while someone else changes the same record. */
 import { useRef, useState } from "react";
 import type { Shape } from "../../core/fields.ts";
-import { type Problem, useHold } from "../data.tsx";
+import { useShownCurrency } from "../app-context.ts";
+import { type Problem, useCheckSave, useHold } from "../data.tsx";
 import { findKept, useKeeping, useKeptName } from "../kept.ts";
 import { type Draft, mergeDraft, toDraft, toNextDraft } from "./draft.ts";
 
@@ -19,12 +20,20 @@ interface DraftOptions {
   name?: unknown;
 }
 
-/** What comes back when the same person signs in again after the session ended. */
+/** What is there again when the same person comes back to the form. */
 interface Kept {
   draft: Draft;
   from: Draft;
   seen: unknown;
+  currency: string | undefined;
 }
+
+/** A picture is long, but one that was not changed is the same text and is not read through. */
+const differs = (draft: Draft, from: Draft) =>
+  Object.keys(draft).some(
+    (name) =>
+      draft[name] !== from[name] && JSON.stringify(draft[name]) !== JSON.stringify(from[name]),
+  );
 
 export function useDraft({ shape, start, version, problem, suggests, name }: DraftOptions) {
   const keptName = useKeptName(Object.keys(shape), name);
@@ -35,21 +44,57 @@ export function useDraft({ shape, start, version, problem, suggests, name }: Dra
   const [from, setFrom] = useState(kept?.from ?? draft);
   const [seen, setSeen] = useState(kept ? kept.seen : version);
   const [isTouched, setIsTouched] = useState(Boolean(kept));
+  const [isBack, setIsBack] = useState(Boolean(kept));
   const [isSaved, setIsSaved] = useState(false);
   const [savedNow, setSavedNow] = useState<Record<string, unknown>>({});
   const [replaces, setReplaces] = useState<readonly string[]>([]);
-  const [answered, setAnswered] = useState<Problem | null>(null);
+  const [answered, setAnswered] = useState<{ problem: Problem; original: Draft } | null>(null);
   const edits = useRef(0);
   useHold(isTouched);
   const isSecret = Object.values(shape).some(({ kind }) => kind === "password");
-  useKeeping(keptName, isTouched && !isSecret ? { draft, from, seen } : null);
+  const check = useCheckSave();
+  // Without an answer it may have been saved, also when it was sent as the page suggested it.
+  const isChanged = !isSecret && isTouched && differs(draft, from);
+  const shown = useShownCurrency();
+  const [typedIn, setTypedIn] = useState(kept?.currency);
+  const currency = isTouched ? typedIn : shown;
+  const { save, form, forget } = useKeeping(
+    keptName,
+    { draft, from, seen, currency } satisfies Kept,
+    isChanged,
+    empty,
+  );
+  function cancel() {
+    forget();
+    if (save) void check(save, true);
+  }
+  const [checkedCurrency, setCheckedCurrency] = useState<Problem | null>(null);
+  if (currency !== shown && problem?.isStale && problem !== checkedCurrency) {
+    setTypedIn(shown);
+    setCheckedCurrency(problem);
+  }
+
+  function empty() {
+    const latest = toDraft(shape, start);
+    setDraft(latest);
+    setFrom(latest);
+    setSeen(version);
+    setIsTouched(false);
+    setIsBack(false);
+    setSavedNow({});
+    setReplaces([]);
+  }
 
   const isBehind = version !== seen;
   // A form that stays open follows its record, but never takes away what is being typed.
   const follows = isBehind && (isSaved || !isTouched);
   // The save was turned down because of someone else's change. Now that the page shows it, the next
   // press is made knowing it. Only once: what changes after that is news again.
-  const learns = isBehind && !follows && problem?.isStale && problem !== answered;
+  const learns =
+    isBehind &&
+    !follows &&
+    problem?.isStale &&
+    (problem !== answered?.problem || problem.previouslySaved);
   if (follows || learns) {
     setSeen(version);
   }
@@ -60,8 +105,11 @@ export function useDraft({ shape, start, version, problem, suggests, name }: Dra
     if (!isTouched) setDraft(latest);
   }
   if (learns) {
-    const merged = mergeDraft(shape, from, draft, start);
-    setAnswered(problem);
+    // Back may already show our own save. Its refresh can then reveal a later edit.
+    // Compare both with what we started from, not with the intervening save.
+    const original = answered?.problem === problem ? answered.original : from;
+    const merged = mergeDraft(shape, original, draft, start, problem.previouslySaved);
+    setAnswered({ problem, original });
     setDraft(merged.draft);
     setFrom(merged.from);
     setReplaces(merged.replaces);
@@ -72,12 +120,26 @@ export function useDraft({ shape, start, version, problem, suggests, name }: Dra
     draft,
     /** The version to send: that of the record as this person knows it. */
     version: seen,
+    currency,
+    /** It was typed earlier, on a page that was left without saving. */
+    isBack: (isBack && !problem?.previouslySaved) || Boolean(save?.answer),
+    /** It was also sent from that page, and no answer came. */
+    save,
+    /** Give it to "run". */
+    form: { ...form, entry: version === undefined || suggests },
+    forget: cancel,
+    /** Starts over from the record as it is now. */
+    clear() {
+      cancel();
+      empty();
+    },
     /** By field name, what someone else saved where this person typed something else. */
     savedNow,
     /** The lists in it that saving replaces as a whole. */
     replaces,
     change(name: string, value: unknown) {
       edits.current += 1;
+      if (!isTouched) setTypedIn(shown);
       setIsTouched(true);
       setDraft((before) => ({ ...before, [name]: value }));
     },
@@ -85,6 +147,8 @@ export function useDraft({ shape, start, version, problem, suggests, name }: Dra
     sending() {
       const sent = edits.current;
       return () => {
+        forget();
+        setIsBack(false);
         // What was typed while it was being saved is not saved yet.
         setIsTouched(edits.current !== sent);
         setIsSaved(true);

@@ -1,9 +1,10 @@
 /* The data file, and copies of it. */
-import { chmodSync, existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { chmodSync, existsSync, mkdirSync, renameSync, rmSync, statfsSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { AnyModule } from "../core/contract.ts";
 import type { Storage } from "../core/storage.ts";
+import { isDiskFull } from "./disk.ts";
 import { createSqliteStorage, openDatabase } from "./sqlite.ts";
 
 const FILE = "company.db";
@@ -20,10 +21,35 @@ function backupPath(folder: string, ending = ""): string {
 
 /** A complete copy, also while the server is running. Returns its path. */
 export function backUp(db: DatabaseSync, folder: string): string {
-  const file = backupPath(folder);
-  db.prepare("VACUUM INTO ?").run(file);
-  chmodSync(file, 0o600);
-  return file;
+  let file: string | undefined;
+  try {
+    file = backupPath(folder);
+    db.prepare("VACUUM INTO ?").run(file);
+    chmodSync(file, 0o600);
+    return file;
+  } catch (error) {
+    // Half a copy looks like a backup to whoever needs one.
+    if (file) for (const part of ["", "-journal"]) rmSync(file + part, { force: true });
+    backupFailed(error, file ? dirname(file) : folder);
+  }
+}
+
+/** SQLite may only report that it could not open a file when even its creation fails. */
+export function backupFailed(error: unknown, folder: string): never {
+  let full = isDiskFull(error);
+  if (!full) {
+    try {
+      full = statfsSync(folder).bavail === 0;
+    } catch {
+      // The folder itself may be inaccessible.
+    }
+  }
+  if (full)
+    throw new Error("The disk is full, so no copy was made. Make room on it, then try again.");
+  const reason = error instanceof Error ? error.message : String(error);
+  throw new Error(
+    `No copy was made. The disk may be full. Check the space and folder permissions. ${reason}`,
+  );
 }
 
 export const hasData = (folder: string) => existsSync(join(folder, FILE));

@@ -4,6 +4,7 @@ import type { Engine } from "../core/engine.ts";
 import { Refusal, type RefusalKind, refuse } from "../core/refusal.ts";
 import type { Account, Caller } from "./account.ts";
 import type { Config } from "./config.ts";
+import { isDiskFull } from "./disk.ts";
 import { type AppFile, brandPage } from "./files.ts";
 import { type Logins, SESSION_LIMIT } from "./logins.ts";
 
@@ -14,11 +15,18 @@ const STATUS: Readonly<Record<RefusalKind, number>> = {
   missing: 404,
   conflict: 409,
   tooMany: 429,
+  full: 507,
 };
 
 /** Room for a company with three pictures. People who are not signed in never need that much. */
 const LARGEST_BODY = 2_000_000;
 const LARGEST_ACCOUNT_BODY = 16_000;
+
+/** On what an open page reads each minute without anyone asking. See src/web/server/client.ts. */
+const BY_ITSELF = "x-background";
+
+const DISK_FULL =
+  "The disk of the server is full, so nothing was saved. Make room on it, then try again.";
 
 const SAFETY = {
   "content-security-policy":
@@ -54,7 +62,8 @@ export function createHandler(options: HandlerOptions): RequestListener {
       .at(-1)
       ?.trim();
     const address = (config.trustProxy && reported) || request.socket.remoteAddress || "";
-    return { who: token ? logins.findSession(token) : null, token, address };
+    const isUse = request.headers[BY_ITSELF] === undefined;
+    return { who: token ? logins.findSession(token, isUse) : null, token, address };
   }
 
   function sessionCookie(token: string | null): string {
@@ -90,14 +99,17 @@ export function createHandler(options: HandlerOptions): RequestListener {
       return sendJson(response, 200, result ?? null);
     }
     if (!caller.who) return refuse("signedOut", "Please sign in again.");
-    const { input, receiptKey, shownTo } = await readBody(request, LARGEST_BODY);
+    const { input, receiptKey, shownTo, shownCurrency } = await readBody(request, LARGEST_BODY);
     if (receiptKey !== undefined && !/^[\w-]{10,64}$/.test(String(receiptKey))) {
       refuse("invalid", "The receipt key is not right.");
     }
     const key = receiptKey === undefined ? undefined : String(receiptKey);
     // Only compared with whoever is signed in. The session alone decides who acts.
     const shown = shownTo === undefined ? undefined : String(shownTo);
-    sendJson(response, 200, engine.run(caller.who, moduleId, name, input, key, shown) ?? null);
+    const currency = typeof shownCurrency === "string" ? shownCurrency : undefined;
+    const result = engine.run(caller.who, moduleId, name, input, key, shown, currency);
+    if (moduleId === "base" && name === "editPerson") logins.endWithoutAccess();
+    sendJson(response, 200, result ?? null);
   }
 
   function answerPage(request: IncomingMessage, response: ServerResponse): void {
@@ -137,8 +149,10 @@ export function createHandler(options: HandlerOptions): RequestListener {
     } catch (error) {
       // The rest of a refused body is not read.
       if (!request.complete) response.setHeader("connection", "close");
-      if (error instanceof Refusal) {
-        const { kind, message, fields, about } = error;
+      const refusal = isDiskFull(error) ? new Refusal("full", DISK_FULL) : error;
+      if (refusal instanceof Refusal) {
+        const { kind, message, fields, about } = refusal;
+        if (kind === "full") console.error(`${request.method} ${path} failed: ${message}`);
         return sendJson(response, STATUS[kind], { kind, message, fields, about });
       }
       console.error(`${request.method} ${path} failed:`, error);
@@ -165,6 +179,7 @@ interface Body {
   receiptKey?: unknown;
   /** The person the screen was drawn for. */
   shownTo?: unknown;
+  shownCurrency?: unknown;
 }
 
 async function readBody(request: IncomingMessage, limit: number): Promise<Body> {

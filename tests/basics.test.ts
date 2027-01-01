@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { toCsv } from "../src/core/csv.ts";
 import {
   addDays,
   dayOf,
@@ -16,6 +17,7 @@ import {
   check,
   choice,
   day,
+  farDays,
   findProblems,
   list,
   optional,
@@ -24,6 +26,41 @@ import {
   text,
 } from "../src/core/fields.ts";
 import { formatMoney, lineCents, parseHundredths, percentOf, totalsOf } from "../src/core/money.ts";
+
+test("a year before 2000 is refused with a guess at the one that was meant", () => {
+  const shape = {
+    day: day("Day", { yearsBack: 1 }),
+    endsOn: optional(day("Ends", { yearsAhead: 30 })),
+  };
+  const problem = (value: string) => findProblems(shape, { day: value }, "2026-12-30").day;
+  assert.equal(problem("0026-12-30"), "Dec 30, 0026. Did you mean 2026?");
+  assert.equal(problem("0025-01-02"), "Jan 2, 0025. Did you mean 2025?");
+  // Typed no further than "202", or a year that nothing here can be from.
+  assert.equal(problem("0202-12-30"), "Dec 30, 0202. Did you mean 2026?");
+  assert.equal(problem("1999-12-31"), "Dec 31, 1999. Did you mean 2026?");
+  const far = { day: "2026-12-30", endsOn: "0049-12-30" };
+  assert.deepEqual(findProblems(shape, far, "2026-12-30"), {
+    endsOn: "Dec 30, 0049. Did you mean 2049?",
+  });
+  for (const fine of ["2000-01-01", "2025-10-30", "2206-12-30"]) {
+    assert.equal(problem(fine), undefined, fine);
+  }
+});
+
+test("a day far from today is asked about, not refused", () => {
+  const shape = { day: day("Day", { yearsBack: 1, yearsAhead: 2 }), other: day("Other") };
+  const asks = (value: string, today = "2026-12-30") =>
+    farDays(shape, { day: value, other: value }, today);
+  assert.deepEqual(asks("2025-12-30"), {});
+  assert.deepEqual(asks("2028-12-30"), {});
+  assert.deepEqual(asks("2025-12-29"), { day: "Dec 29, 2025 is more than a year ago." });
+  assert.deepEqual(asks("2028-12-31"), { day: "Dec 31, 2028 is more than 2 years from now." });
+  assert.deepEqual(asks("2027-02-27", "2028-02-29"), {
+    day: "Feb 27, 2027 is more than a year ago.",
+  });
+  assert.deepEqual(asks("2027-02-28", "2028-02-29"), {});
+  assert.deepEqual(asks(""), {});
+});
 
 test("lines are rounded half up to a cent, one by one", () => {
   const line = (quantity: number, unitCents: number) =>
@@ -53,6 +90,28 @@ test("typed amounts become whole hundredths", () => {
   assert.equal(parseHundredths("8.25%"), 825);
   assert.equal(parseHundredths("1.005"), null);
   assert.equal(parseHundredths("abc"), null);
+  assert.equal(parseHundredths("-$1,250,000"), -125_000_000);
+  assert.equal(parseHundredths("$-40"), -4000);
+  assert.equal(parseHundredths(" 1 250.00 "), 125000);
+  // A comma or a space inside a number only ever separates thousands. Anything else is refused,
+  // because "12,50" read as 1250 is a hundred times too much.
+  for (const typed of [
+    "12,50",
+    "12,5",
+    "0,5",
+    "0,500",
+    "1,2,3",
+    "1250,000",
+    "1,250,50",
+    "1.250,50",
+    ",500",
+    "12,",
+    "12 50",
+    "1$2",
+    "1%2",
+  ]) {
+    assert.equal(parseHundredths(typed), null, typed);
+  }
   assert.equal(formatMoney(125050, "USD"), "$1,250.50");
 });
 
@@ -140,4 +199,15 @@ test("pictures must really be the kind they claim to be", () => {
   assert.ok(problem("data:image/png;base64,PHN2Zz4="));
   assert.ok(problem("data:image/svg+xml;base64,PHN2Zz4="));
   assert.ok(problem("https://example.com/logo.png"));
+});
+
+test("a text that a spreadsheet would run as a formula stays text in a saved file", () => {
+  for (const start of ["=", "+", "-", "@", "\t", "\r"]) {
+    const [cell = ""] = toCsv([[`${start}HYPERLINK("x")`]]).split("\r\n");
+    assert.match(cell, /^"?'/, `starts with ${JSON.stringify(start)}`);
+  }
+  assert.equal(
+    toCsv([["=1+1", "Ann = Bob", -5, 'say "hi"']]),
+    `'=1+1,Ann = Bob,-5,"say ""hi"""\r\n`,
+  );
 });

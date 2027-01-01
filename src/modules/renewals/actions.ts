@@ -1,3 +1,4 @@
+import { changesIn } from "../../core/changes.ts";
 import { formatDay } from "../../core/days.ts";
 import { type Infer, id, version } from "../../core/fields.ts";
 import { formatMoney } from "../../core/money.ts";
@@ -75,11 +76,14 @@ export const actions = {
       const moved = values.renewsOn !== before.renewsOn;
       const wantedDay = moved ? dayOfMonth(values.renewsOn) : before.dayOfMonth;
       ctx.tables.contracts.change(contractId, { ...values, dayOfMonth: wantedDay }, seen);
+      // The date and the cost have words of their own.
+      const { renewsOn: _date, costCents: _cost, ...others } = contractInput;
+      const changes = changesIn(others, before, values, { name: { label: "Name" } });
       const [from, to] = [before.renewsOn, values.renewsOn].map((date) => formatDay(date, true));
-      ctx.history(
-        refTo(before),
-        moved ? `Changed the details, and the date from ${from} to ${to}` : "Changed the details",
-      );
+      const line = moved
+        ? `Changed the details, and the date from ${from} to ${to}`
+        : "Changed the details";
+      ctx.history(refTo(before), [line, ...changes].join(". "));
       logCostChange(ctx, before, values.costCents);
     },
   }),

@@ -16,6 +16,7 @@
  *   Inventory   calls approvals for reorders. Adds parts used to billable.
  *   Renewals    uses only attention and figures.
  */
+import type { Currency } from "./base/tables.ts";
 import type { Day } from "./days.ts";
 
 /** A question for someone who may decide it. */
@@ -75,6 +76,10 @@ export interface Offers {
 }
 
 export interface Events {
+  /** An invoice is about to hold this work. The last moment that today's price is the offered one. */
+  "work.taken": { ref: string };
+  /** Last chance to read the line, even for work whose module is off. */
+  "work.released": { ref: string };
   /** A person said yes or no. The module that asked updates its record, and ignores other refs. */
   "approval.decided": { ref: string; approved: boolean; reason: string; decidedBy: string };
   /**
@@ -103,6 +108,8 @@ export interface RecordSummary {
   tone: Tone;
   day?: Day | null;
   amountCents?: number;
+  /** Of the amount, for a record that keeps its own. Otherwise it is the company's. */
+  currency?: Currency;
   /** Stands where the amount will be, such as "No quote yet". */
   note?: string;
 }
@@ -120,7 +127,27 @@ export interface Figure {
   label: string;
   value: number;
   kind: "count" | "money" | "hours";
+  /** For money that is not in the company's currency of today. */
+  currency?: Currency;
   path: string;
+}
+
+/** One figure for each currency, because amounts in two currencies do not add up. */
+export function moneyFigures(
+  amounts: readonly { currency: Currency; cents: number }[],
+  { label, path }: Pick<Figure, "label" | "path">,
+): Figure[] {
+  const byCurrency = new Map<Currency, number>();
+  for (const { currency, cents } of amounts) {
+    byCurrency.set(currency, (byCurrency.get(currency) ?? 0) + cents);
+  }
+  return [...byCurrency].map(([currency, value]) => ({
+    label,
+    value,
+    kind: "money",
+    path,
+    currency,
+  }));
 }
 
 /** What a module knows about one job or one customer. */
@@ -137,6 +164,8 @@ export interface BillableLine {
   ref: string;
   jobId: string | null;
   description: string;
+  /** The day a description starts with, so an invoice of another year can add the year. */
+  day?: Day;
   quantity: number;
   unitCents: number;
   taxable: boolean;

@@ -1,6 +1,7 @@
 import type { SchemaFacts } from "../../core/contract.ts";
 import { useApp } from "../app-context.ts";
 import { baseApi } from "../base-api.ts";
+import type { Typed } from "../data.tsx";
 import { AskButton, Loaded, ProblemNotice, Rows } from "../kit/index.ts";
 import { ModuleSwitch } from "../module-switch.tsx";
 import { allScreens } from "../screens.ts";
@@ -46,8 +47,8 @@ function ModuleSettings({ schema, saved }: ModuleSettingsProps) {
   if (!saved || Object.keys(schema.settings).length === 0) return null;
   const action = {
     ...save,
-    run: ({ version, ...values }: Record<string, unknown>) =>
-      save.run({ id: schema.id, version: Number(version), values }),
+    run: ({ version, id, ...values }: Record<string, unknown>, ...typed: Typed) =>
+      save.run({ id: String(id), version: Number(version), values }, ...typed),
   };
   return (
     <AskButton
@@ -56,7 +57,7 @@ function ModuleSettings({ schema, saved }: ModuleSettingsProps) {
       look="quiet"
       shape={schema.settings}
       start={saved.settings}
-      also={{ version: saved.version }}
+      also={{ version: saved.version, id: schema.id }}
       action={action}
       submit="Save"
     />

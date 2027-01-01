@@ -9,6 +9,8 @@ export const SERVER = `http://localhost:${PORT}`;
 /** In a folder, like on a page that belongs to a larger website. */
 export const DEMO = `${SERVER}/efficiency-ops/`;
 
+export const PASSWORD = "quiet harbor lamp";
+
 export interface Running {
   /** What it printed so far. */
   output(): string;
@@ -54,6 +56,19 @@ export const startDemo = () =>
     { NO_COLOR: "1" },
     /Local:/,
   );
+
+/** The first start of a server, by the owner of a new company. */
+export async function setUp(page: Page, server: Running): Promise<void> {
+  await page.goto(SERVER);
+  const code = /Setup code: (\S+)/.exec(server.output())?.[1] ?? "";
+  await page.getByLabel("Setup code").fill(code);
+  await page.getByLabel("Company name").fill("Acme Repairs");
+  await page.getByLabel("Your name").fill("Olive Oak");
+  await page.getByLabel("Your email").fill("olive@example.com");
+  await page.getByLabel("Password").fill(PASSWORD);
+  await page.getByRole("button", { name: "Set up" }).click();
+  await expect(page.getByRole("switch", { name: /Pipeline/ })).toBeVisible();
+}
 
 /** Fails the test when the page writes an error, or an accessibility check finds a fault. */
 export function watch(page: Page): { problems: string[]; check(): Promise<void> } {

@@ -11,8 +11,8 @@ export function SignInPage({ brand }: { brand: Brand | null }) {
     <GatePage brand={brand} title="Sign in">
       {hasKept && (
         <Notice tone="warn">
-          You were signed out before this was saved. What you typed is kept on this page, and comes
-          back when the same person signs in.
+          You were signed out. What you typed is kept in this tab. Sign in as the same person to
+          check your work.
         </Notice>
       )}
       <Form shape={signInInput} action={signIn} submit="Sign in" onDone={() => undefined} />

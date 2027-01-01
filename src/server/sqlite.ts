@@ -1,7 +1,8 @@
 /* Storage on SQLite, built into Node. Tables come from the module schemas. */
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
-import type { AnyModule } from "../core/contract.ts";
-import type { Field, FieldKind, Shape } from "../core/fields.ts";
+import type { AnyModule, Company, Customer, Fill } from "../core/contract.ts";
+import { type Field, type FieldKind, initialValues, type Shape } from "../core/fields.ts";
+import { randomId } from "../core/random.ts";
 import type { Row, Storage } from "../core/storage.ts";
 
 const NUMBERS: readonly FieldKind[] = ["money", "quantity", "percent", "whole", "flag"];
@@ -10,6 +11,12 @@ const INDEXED: readonly FieldKind[] = ["id", "ref"];
 const STAMP_COLUMNS = ["id", "version", "createdAt", "updatedAt"];
 
 type Tables = Map<string, Shape>;
+type FillRow = (
+  row: Row,
+  company: Company,
+  settings: object,
+  customer: (id: string) => Customer,
+) => Fill<Row> | null;
 
 const quote = (name: string) => `"${name}"`;
 const typeOf = (field: Field) => (NUMBERS.includes(field.kind) ? "INTEGER" : "TEXT");
@@ -72,8 +79,14 @@ const KEEP_HISTORY = `
 /**
  * Makes the tables match the modules. New tables and new fields are added. A
  * field whose type changed stops the start, because guessing could lose data.
+ * New fields and what older rows get in them are written together or not at all.
  */
-function matchTables(db: DatabaseSync, tables: Tables, beforeChange: () => void): void {
+function matchTables(
+  db: DatabaseSync,
+  tables: Tables,
+  beforeChange: () => void,
+  fill: (table: string) => void,
+): void {
   const missing: [table: string, name: string, field: Field][] = [];
   for (const [table, shape] of tables) {
     const columns = db.prepare(`PRAGMA table_info(${quote(table)})`).all();
@@ -93,11 +106,62 @@ function matchTables(db: DatabaseSync, tables: Tables, beforeChange: () => void)
     }
   }
   if (missing.length > 0) beforeChange();
-  for (const [table, name, field] of missing) {
-    db.exec(`ALTER TABLE ${quote(table)} ADD COLUMN ${columnFor(name, field)}`);
-  }
+  inTransaction(db, () => {
+    for (const [table, name, field] of missing) {
+      db.exec(`ALTER TABLE ${quote(table)} ADD COLUMN ${columnFor(name, field)}`);
+    }
+    for (const table of new Set(missing.map(([name]) => name))) fill(table);
+  });
   for (const [table, shape] of tables) addIndexes(db, table, shape);
   db.exec(KEEP_HISTORY);
+}
+
+function inTransaction<T>(db: DatabaseSync, work: () => T): T {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const result = work();
+    db.exec("COMMIT");
+    return result;
+  } catch (error) {
+    // On a full disk SQLite has already undone it.
+    if (db.isTransaction) db.exec("ROLLBACK");
+    throw error;
+  }
+}
+
+/** Gives rows from an older version what their module says belongs in the new fields. */
+function fillRows(
+  db: DatabaseSync,
+  storage: Storage,
+  modules: readonly AnyModule[],
+  table: string,
+): void {
+  for (const { schema, fills = {} } of modules) {
+    for (const [name, fill] of Object.entries(fills as Record<string, FillRow>)) {
+      if (`${schema.id}_${name}` !== table) continue;
+      const companies = db.prepare(`SELECT DISTINCT companyId FROM ${quote(table)}`).all();
+      for (const companyId of companies.map((row) => String(row.companyId))) {
+        const [company] = storage.list(companyId, "base_company") as unknown[] as Company[];
+        if (!company) continue;
+        const saved = storage.find(companyId, "base_modules", schema.id)?.settings as object;
+        const settings = { ...initialValues(schema.settings), ...saved };
+        for (const row of storage.list(companyId, table)) {
+          const filled = fill(row, company, settings, (id) => {
+            const customer = storage.find(companyId, "base_customers", id);
+            if (!customer) throw new Error("The customer for an old quote is missing.");
+            return customer as unknown as Customer;
+          });
+          if (!filled) continue;
+          storage.replace(companyId, table, { ...row, ...filled.values } as Row);
+          const now = new Date().toISOString();
+          const line = { ref: `${schema.id}/${row.id}`, text: filled.history };
+          const by = { personId: "", personName: "Update" };
+          const stamps = { id: randomId(), version: 1, createdAt: now, updatedAt: now };
+          storage.add(companyId, "base_history", { ...line, ...by, ...stamps });
+        }
+      }
+    }
+  }
 }
 
 export function openDatabase(file: string): DatabaseSync {
@@ -112,8 +176,6 @@ export function createSqliteStorage(
   beforeChange: () => void = () => {},
 ): Storage {
   const tables = tablesOf(modules);
-  matchTables(db, tables, beforeChange);
-
   /** Only names from the schemas ever reach the SQL text. Values are always passed separately. */
   const shapeOf = (table: string): Shape => {
     const shape = tables.get(table);
@@ -141,7 +203,7 @@ export function createSqliteStorage(
   const valuesOf = (table: string, row: Row) =>
     columnsOf(table).map((name) => toColumn(shapeOf(table)[name], row[name]));
 
-  return {
+  const storage: Storage = {
     find(companyId, table, id) {
       shapeOf(table);
       const sql = `SELECT * FROM ${quote(table)} WHERE companyId = ? AND id = ?`;
@@ -182,16 +244,8 @@ export function createSqliteStorage(
       prepare(`DELETE FROM ${quote(table)} WHERE companyId = ? AND id = ?`).run(companyId, id);
     },
 
-    transaction(work) {
-      db.exec("BEGIN IMMEDIATE");
-      try {
-        const result = work();
-        db.exec("COMMIT");
-        return result;
-      } catch (error) {
-        db.exec("ROLLBACK");
-        throw error;
-      }
-    },
+    transaction: (work) => inTransaction(db, work),
   };
+  matchTables(db, tables, beforeChange, (table) => fillRows(db, storage, modules, table));
+  return storage;
 }

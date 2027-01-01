@@ -49,7 +49,7 @@ function OrderRow({ order }: { order: FoundOrder }) {
   const title = amountOf(order.quantity, { name: order.partName, unit: order.unit });
   const rest = {
     about: `Requested by ${order.askedByName}`,
-    end: <Money cents={order.totalCents} />,
+    end: <Money cents={order.totalCents} currency={order.currency} />,
   };
   // A link cannot hold a button, so here only the name is the link.
   return order.state === "approved" ? (

@@ -1,6 +1,7 @@
 import { Fragment } from "react";
 import { DECIDING_ALONE } from "../../../core/deciding.ts";
 import { text } from "../../../core/fields.ts";
+import { InCurrency } from "../../../web/app-context.ts";
 import {
   ActionButton,
   AskButton,
@@ -77,23 +78,25 @@ export function RequestPage({ id }: PageProps) {
             {isWaiting && request.whyNot && <Notice tone="neutral">{request.whyNot}</Notice>}
             {mayDecide && request.isAlone && <Notice tone="warn">{DECIDING_ALONE}</Notice>}
             <Columns side={<HistoryOf record={`approvals/${id}`} />}>
-              <Card>
-                <Facts
-                  of={{
-                    "Requested by": `${request.askedByName}, ${dayText(request.askedOn)}`,
-                    Type: request.kind,
-                    Amount: sums.length === 0 && request.amountCents > 0 && (
-                      <Money cents={request.amountCents} />
-                    ),
-                    Why: request.reason,
-                    "Decided by":
-                      request.decidedOn &&
-                      `${request.decidedByName}, ${dayText(request.decidedOn)}`,
-                    Note: request.answer,
-                  }}
-                />
-                {sums.length > 0 && <Sums of={sums} />}
-              </Card>
+              <InCurrency value={request.currency}>
+                <Card>
+                  <Facts
+                    of={{
+                      "Requested by": `${request.askedByName}, ${dayText(request.askedOn)}`,
+                      Type: request.kind,
+                      Amount: sums.length === 0 && request.amountCents > 0 && (
+                        <Money cents={request.amountCents} />
+                      ),
+                      Why: request.reason,
+                      "Decided by":
+                        request.decidedOn &&
+                        `${request.decidedByName}, ${dayText(request.decidedOn)}`,
+                      Note: request.answer,
+                    }}
+                  />
+                  {sums.length > 0 && <Sums of={sums} />}
+                </Card>
+              </InCurrency>
               {about && (
                 <Section title="What this is for">
                   <RecordRows of={[about]} />

@@ -1,3 +1,4 @@
+import { CURRENCIES } from "../../core/base/tables.ts";
 import { type Ctx, defineSchema, type RowOf } from "../../core/contract.ts";
 import {
   choice,
@@ -117,6 +118,7 @@ export const inventory = defineSchema({
     },
     orders: {
       ...orderInput,
+      currency: choice("Currency", CURRENCIES, "USD"),
       askedBy: ref("Requested by", "people"),
       state: choice("State", ORDER_STATES, "waiting"),
       /** Nobody, when the order was placed while Approvals was off. */

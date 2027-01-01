@@ -13,6 +13,7 @@ import {
   whole,
 } from "../../core/fields.ts";
 import { quoteLine } from "../../core/lines.ts";
+import { senderFields } from "../../core/sender.ts";
 
 export const STAGES = { new: "To quote", quoted: "Quote sent", won: "Won", lost: "Lost" } as const;
 
@@ -72,6 +73,14 @@ export const pipeline = defineSchema({
       closedOn: optional(day("Closed on")),
       lostReason: text("Why it was lost"),
       jobId: optional(id("Job")),
+      /** From here on it is filled in when the quote is sent, and stays until it is changed. */
+      quoteTitle: text("Title on the quote"),
+      toName: text("Customer name"),
+      toContact: text("Contact"),
+      toAddress: longText("Customer address"),
+      ...senderFields,
+      taxName: text("Tax name"),
+      terms: longText("Text at the bottom of the quote"),
     },
   },
 });

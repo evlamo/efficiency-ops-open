@@ -6,6 +6,7 @@ export interface Work {
   about: string;
   jobId: string | null;
   cents: number;
+  blocked: string | null;
 }
 
 interface WorkPickerProps {
@@ -20,21 +21,25 @@ export function WorkPicker({ work, chosen, onChange }: WorkPickerProps) {
     onChange(on ? [...chosen, ref] : chosen.filter((other) => other !== ref));
   return (
     <ul className="rows">
-      {work.map(({ ref, title, about, cents }) => (
+      {work.map(({ ref, title, about, cents, blocked }) => (
         <li key={ref}>
           <label className="row pick">
             <input
               type="checkbox"
-              checked={chosen.includes(ref)}
+              disabled={Boolean(blocked)}
+              checked={!blocked && chosen.includes(ref)}
               onChange={(event) => toggle(ref, event.target.checked)}
             />
             <span className="row-text">
               <strong>{whole(title)}</strong>
               <span className="row-sub">{whole(about)}</span>
+              {blocked && <span className="row-sub">{blocked}</span>}
             </span>
-            <span className="number">
-              <Money cents={cents} />
-            </span>
+            {!blocked && (
+              <span className="number">
+                <Money cents={cents} />
+              </span>
+            )}
           </label>
         </li>
       ))}

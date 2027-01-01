@@ -7,12 +7,17 @@ import type { Day } from "../../core/days.ts";
 
 type SampleLine = [description: string, quantity: number, unitCents: number, taxable: boolean];
 
-const start = (as: string, day: Day, customerId: string, work: string[] = []): SampleStep => ({
+const start = (
+  as: string,
+  day: Day,
+  customerId: string,
+  work: { ref: string; shownCents: number }[] = [],
+): SampleStep => ({
   day,
   time: "13:10",
   by: "dana",
   run: "invoices.addInvoice",
-  input: { customerId, jobId: null, work: work.map((ref) => ({ ref })) },
+  input: { customerId, jobId: null, work },
   as,
 });
 
@@ -60,7 +65,9 @@ const pay = (
 });
 
 export const sample: Sample = (t) => [
-  start("garcia-charger-bill", t.workday(-28), "garcia", ["pipeline/garcia-charger"]),
+  start("garcia-charger-bill", t.workday(-28), "garcia", [
+    { ref: "pipeline/garcia-charger", shownCents: 160_400 },
+  ]),
   send("garcia-charger-bill", t.workday(-28), 1, 1_673_80),
   pay("garcia-charger-bill", t.workday(-20), 2, { amountCents: 1_673_80, check: "2207" }),
 

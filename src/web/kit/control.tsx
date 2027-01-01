@@ -2,12 +2,13 @@
 import { Minus, Plus } from "lucide-react";
 import { type ReactNode, useId } from "react";
 import type { Field, FieldKind } from "../../core/fields.ts";
-import { useApp } from "../app-context.ts";
+import { useCurrency } from "../app-context.ts";
 import { IconButton } from "./button.tsx";
 import { nextStep } from "./draft.ts";
 import { PictureControl } from "./picture.tsx";
 import { SavedNow } from "./saved-now.tsx";
 import { SharedPicker } from "./shared-picker.tsx";
+import { replaceInitialZero } from "./zero.ts";
 
 export interface ControlProps {
   field: Field;
@@ -36,6 +37,8 @@ const INPUT_TYPES: Partial<Record<FieldKind, string>> = {
   color: "color",
 };
 const NUMBERS: readonly FieldKind[] = ["money", "quantity", "percent", "whole"];
+
+const replacesZero = { ref: replaceInitialZero };
 
 /** Only the input itself. Most forms want FieldControl. */
 export function Input(props: ControlProps & { input: InputProps }) {
@@ -70,6 +73,7 @@ export function Input(props: ControlProps & { input: InputProps }) {
       const typed = (
         <input
           {...input}
+          {...(isNumber && replacesZero)}
           className={isNumber ? `${input.className} number` : input.className}
           type={INPUT_TYPES[field.kind] ?? "text"}
           inputMode={isNumber ? "decimal" : undefined}
@@ -103,9 +107,9 @@ export function Input(props: ControlProps & { input: InputProps }) {
   }
 }
 
-/** The company's currency sign in front of an amount that is being typed. */
+/** The currency sign in front of an amount that is being typed. */
 export function WithCurrency({ children }: { children: ReactNode }) {
-  const { currency } = useApp().company;
+  const currency = useCurrency();
   const sign = new Intl.NumberFormat("en-US", { style: "currency", currency })
     .formatToParts(0)
     .find(({ type }) => type === "currency");

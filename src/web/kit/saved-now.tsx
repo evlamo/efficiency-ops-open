@@ -1,7 +1,7 @@
 /* What someone else saved in a field meanwhile, in words, next to what is being typed. */
 import type { Field } from "../../core/fields.ts";
 import { formatHundredths, formatMoney } from "../../core/money.ts";
-import { useApp } from "../app-context.ts";
+import { useCurrency } from "../app-context.ts";
 import { baseApi } from "../base-api.ts";
 import { useDayText } from "./dates.ts";
 
@@ -37,7 +37,7 @@ function Name({ field, value }: SavedNowProps) {
 
 function Words({ field, value }: SavedNowProps) {
   const dayText = useDayText();
-  const { currency } = useApp().company;
+  const currency = useCurrency();
 
   function wordsFor({ kind, options, item }: Field, of: unknown): string {
     if (kind === "flag") return of ? "yes" : "no";

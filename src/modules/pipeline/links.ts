@@ -2,22 +2,23 @@
 
 import type { Listeners, Lists } from "../../core/contract.ts";
 import { daysBetween, relativeDay } from "../../core/days.ts";
-import type { Attention, RecordSummary } from "../../core/links.ts";
-import { sum } from "../../core/money.ts";
-import { canLookAfter } from "./queries.ts";
+import { type Attention, moneyFigures, type RecordSummary } from "../../core/links.ts";
+import { canLookAfter, shownDeal } from "./queries.ts";
 import { isOpen, linesOf, STAGE_TONES, totalOf } from "./rules.ts";
 import { type Deal, type PipelineCtx, pipeline, STAGES } from "./schema.ts";
 
 const WARN_DAYS = 5;
 
-function summarize(deal: Deal): RecordSummary {
+function summarize(ctx: PipelineCtx, deal: Deal): RecordSummary {
   const { totalCents } = totalOf(deal);
+  const { currency } = shownDeal(ctx, deal);
   return {
     ref: `pipeline/${deal.id}`,
     title: [deal.quoteNumber, deal.title].filter(Boolean).join(" "),
     state: STAGES[deal.stage],
     tone: STAGE_TONES[deal.stage],
     day: deal.closedOn ?? deal.sentOn,
+    currency,
     ...(totalCents > 0 ? { amountCents: totalCents } : { note: "No quote yet" }),
   };
 }
@@ -65,6 +66,18 @@ function withoutCaretaker(ctx: PipelineCtx, deal: Deal): Attention | null {
 }
 
 export const lists: Lists<typeof pipeline> = {
+  currencyAmounts: (ctx) =>
+    ctx.tables.deals
+      .list()
+      .filter((deal) => !deal.sentOn && deal.lines.length > 0)
+      .map((deal) => ({
+        kind: "Draft quotes and estimates",
+        id: deal.id,
+        revision: deal.version,
+        cents:
+          totalOf(deal).totalCents || deal.lines.find((line) => line.unitCents)?.unitCents || 0,
+      })),
+
   attention: (ctx) =>
     ctx.tables.deals
       .list()
@@ -77,19 +90,23 @@ export const lists: Lists<typeof pipeline> = {
 
   figures(ctx) {
     const quoted = ctx.tables.deals.list({ stage: "quoted" });
-    const value = sum(quoted.map((deal) => totalOf(deal).totalCents));
+    const sent = quoted.map((deal) => ({
+      currency: shownDeal(ctx, deal).currency,
+      cents: totalOf(deal).totalCents,
+    }));
     const unsent = ctx.tables.deals.list({ stage: "new" }).length;
     return [
-      { label: "Quotes sent", value, kind: "money", path: "pipeline" },
+      ...moneyFigures(sent, { label: "Quotes sent", path: "pipeline" }),
       { label: "Deals to quote", value: unsent, kind: "count", path: "pipeline" },
     ];
   },
 
   related(ctx, to) {
+    const toSummary = (deal: Deal) => summarize(ctx, deal);
     if ("jobId" in to) {
-      return { records: ctx.tables.deals.list({ jobId: to.jobId }).map(summarize) };
+      return { records: ctx.tables.deals.list({ jobId: to.jobId }).map(toSummary) };
     }
-    const records = ctx.tables.deals.list({ customerId: to.customerId }).reverse().map(summarize);
+    const records = ctx.tables.deals.list({ customerId: to.customerId }).reverse().map(toSummary);
     const path = `pipeline/new?customer=${to.customerId}`;
     return ctx.can("edit") ? { records, start: { label: "New deal", path } } : { records };
   },
@@ -131,7 +148,7 @@ export const lists: Lists<typeof pipeline> = {
 
   describe(ctx, id) {
     const deal = ctx.tables.deals.find(id);
-    return deal ? summarize(deal) : null;
+    return deal ? summarize(ctx, deal) : null;
   },
 };
 

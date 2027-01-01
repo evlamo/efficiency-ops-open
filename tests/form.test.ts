@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { id, list, longText, optional, quantity, whole } from "../src/core/fields.ts";
+import {
+  findProblems,
+  id,
+  list,
+  longText,
+  money,
+  optional,
+  percent,
+  quantity,
+  whole,
+} from "../src/core/fields.ts";
 import { invoiceLine } from "../src/core/lines.ts";
 import { type Draft, mergeDraft, nextStep, toDraft, toInput } from "../src/web/kit/draft.ts";
 
@@ -15,6 +25,32 @@ test("plus and minus go to the next full step and stay within the limits", () =>
   assert.equal(nextStep(hours, "soon", 1), "0.25");
   assert.equal(nextStep(whole("Count", { step: 1 }), "3", 1), "4");
   assert.equal(nextStep(whole("Count", { step: 1 }), "0", -1), "0");
+});
+
+test("a comma for cents is refused with what to type instead, in every kind of number", () => {
+  const shape = {
+    price: money("Price"),
+    hours: quantity("Hours"),
+    tax: percent("Tax"),
+    lines: list("Lines", invoiceLine),
+  };
+  const typed = (value: string) =>
+    toInput(shape, {
+      price: value,
+      hours: value,
+      tax: value,
+      lines: [{ ...toDraft(invoiceLine, { description: "Labor" }), unitCents: value }],
+    });
+  const point = "Use a point, like 12.50.";
+  assert.deepEqual(findProblems(shape, typed("12,50")), {
+    price: point,
+    hours: point,
+    tax: point,
+    "lines.0.unitCents": point,
+  });
+  assert.equal(findProblems(shape, typed("soon")).price, "Enter a number.");
+  assert.deepEqual(findProblems(shape, typed("12.50")), {});
+  assert.equal(findProblems({ days: whole("Days") }, { days: "12,5" }).days, "Enter a number.");
 });
 
 describe("lines that two people changed keep what the other did", () => {

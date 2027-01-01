@@ -1,5 +1,6 @@
 import { formatDay } from "../../../core/days.ts";
 import { findProblems, type Infer } from "../../../core/fields.ts";
+import { useToday } from "../../../web/app-context.ts";
 import { Facts, Form, LinkButton, Loaded, Notice, Page } from "../../../web/kit/index.ts";
 import { goInstead } from "../../../web/router.ts";
 import type { PageProps } from "../../../web/screens.ts";
@@ -21,7 +22,7 @@ function NewContract() {
         submit="Add contract"
         cancel={<LinkButton to="renewals">Cancel</LinkButton>}
         onDone={({ id }) => goInstead(`renewals/${id}`)}
-        summary={lastDayToCancel}
+        summary={(input) => <LastDayToCancel input={input} />}
       />
     </Page>
   );
@@ -48,7 +49,7 @@ function EditContract({ id }: { id: string }) {
               submit="Save"
               cancel={<LinkButton to={page}>Go back</LinkButton>}
               onDone={() => goInstead(page)}
-              summary={lastDayToCancel}
+              summary={(input) => <LastDayToCancel input={input} />}
             />
           )}
         </Page>
@@ -61,8 +62,9 @@ const { renewsOn, noticeDays } = contractInput;
 const dates = { renewsOn, noticeDays };
 
 /** Kept up to date while typing, and left out until both numbers make sense. */
-function lastDayToCancel(input: Record<string, unknown>) {
-  if (Object.keys(findProblems(dates, input)).length > 0) return null;
+function LastDayToCancel({ input }: { input: Record<string, unknown> }) {
+  const today = useToday();
+  if (Object.keys(findProblems(dates, input, today)).length > 0) return null;
   const lastDay = cancelBy(input as Infer<typeof dates>);
   return <Facts of={{ "Last day to cancel": <strong>{formatDay(lastDay, true)}</strong> }} />;
 }

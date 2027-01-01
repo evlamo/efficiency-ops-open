@@ -68,6 +68,7 @@ function summarizeOrder(ctx: InventoryCtx, order: Order): RecordSummary {
     state: ORDER_STATES[order.state],
     tone: ORDER_TONES[order.state],
     amountCents: orderCents(order),
+    currency: order.currency,
   };
 }
 
@@ -75,6 +76,27 @@ const usesOn = (ctx: InventoryCtx, jobId: string) =>
   ctx.tables.moves.list({ jobId, kind: "used", undone: false });
 
 export const lists: Lists<typeof inventory> = {
+  currencyAmounts(ctx) {
+    const parts = ctx.tables.parts.list();
+    // Even after billing or undoing a use, its own page shows the unit price.
+    const uses = ctx.tables.moves.list({ kind: "used" });
+    return [
+      ...parts.map(({ id, costCents }) => ({ kind: "Part costs", id, cents: costCents })),
+      ...parts.map(({ id, priceCents }) => ({ kind: "Part prices", id, cents: priceCents })),
+      ...uses.map((use) => ({
+        kind:
+          !use.undone &&
+          use.charge &&
+          !isCoveredByQuote(ctx, use) &&
+          !ctx.claims.holder(`inventory/${use.id}`)
+            ? "Unbilled part uses"
+            : "Other part uses",
+        id: use.id,
+        cents: use.unitCents,
+      })),
+    ];
+  },
+
   attention(ctx) {
     if (!ctx.can("manage")) return [];
     const low: Attention[] = lowParts(ctx).map(({ part, stock }) => ({

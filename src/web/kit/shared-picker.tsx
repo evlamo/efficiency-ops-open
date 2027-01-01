@@ -5,6 +5,7 @@ import { customerInput } from "../../core/base/tables.ts";
 import type { Field } from "../../core/fields.ts";
 import { useApp } from "../app-context.ts";
 import { baseApi } from "../base-api.ts";
+import { wantsForm } from "../kept.ts";
 import { Button } from "./button.tsx";
 import type { InputProps } from "./control.tsx";
 import { Dialog } from "./dialog.tsx";
@@ -19,7 +20,11 @@ interface PickerProps {
 
 export function SharedPicker({ field, value, onChange, input }: PickerProps) {
   const { can } = useApp();
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState(
+    () =>
+      field.to === "customers" &&
+      wantsForm(Object.keys(customerInput), ["Add customer", undefined]),
+  );
   // A finished job is only offered in a form that already starts with it.
   const [first] = useState(value);
   const { data, error } = baseApi.useQuery("choices", {

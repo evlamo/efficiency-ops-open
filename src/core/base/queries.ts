@@ -1,6 +1,7 @@
 import type { Ctx, Customer, Job } from "../contract.ts";
-import { choice, id, optional } from "../fields.ts";
+import { choice, id, optional, whole } from "../fields.ts";
 import { refuse } from "../refusal.ts";
+import { currencyImpact } from "./currency.ts";
 import { base } from "./schema.ts";
 
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
@@ -19,6 +20,9 @@ function says(text: string, name: string): boolean {
   return wordsOf(name).every((word) => words.has(word));
 }
 
+/** On the History page before anyone asks for more. */
+export const LINES = 300;
+
 export const COSTS_REF = "settings/costs";
 
 /** The list is saved as a whole and has no row of its own, so its history counts the changes. */
@@ -26,6 +30,7 @@ export const costsVersion = (ctx: Ctx<typeof base>): number =>
   ctx.tables.history.list({ ref: COSTS_REF }).length + 1;
 
 export const queries = {
+  currencyImpact: base.query({ permission: "settings", input: {}, run: currencyImpact }),
   /** What the app needs before it can draw anything: who, where, and which modules. */
   start: base.query({
     permission: "see",
@@ -158,11 +163,18 @@ export const queries = {
   /** History of one record this person may see, or of everything for whoever may change settings. */
   history: base.query({
     permission: "see",
-    input: { ref: optional(id("Record")) },
-    run(ctx, { ref }) {
+    input: {
+      ref: optional(id("Record")),
+      /** How many lines of everything, from the newest. A record always gives all of its own. */
+      count: optional(whole("How many", { min: 1 })),
+    },
+    run(ctx, { ref, count }) {
       if (ref === null) {
         if (!ctx.can("settings")) return refuse("forbidden", "Your role does not allow this.");
-        const latest = ctx.tables.history.list().reverse().slice(0, 300);
+        const latest = ctx.tables.history
+          .list()
+          .reverse()
+          .slice(0, count ?? LINES);
         const names = new Map(latest.map((line) => [line.ref, nameOf(ctx, line.ref)]));
         return latest.map((line) => {
           const name = names.get(line.ref) ?? "";

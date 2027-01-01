@@ -11,7 +11,11 @@ import { balanceOf } from "./rules.ts";
 import type { Invoice, Payment } from "./schema.ts";
 
 type Work = { ref: string; cents: number }[];
-type Read = { invoice: Invoice & { balance: ReturnType<typeof balanceOf> }; payments: Payment[] };
+type Read = {
+  invoice: Invoice & { balance: ReturnType<typeof balanceOf> };
+  payments: Payment[];
+  review: string;
+};
 
 const LINE = {
   description: "Labor",
@@ -21,6 +25,7 @@ const LINE = {
   workRef: null,
   jobId: null,
   taxPercent: null,
+  day: null,
 };
 
 const LIGHTS = { description: "Lights", quantity: 200, unitCents: 10_000, taxable: true };
@@ -70,6 +75,18 @@ function setTax(company: TestCompany, taxPercent: number): void {
   company.as("owner", "base.saveCompany", { ...start.company, taxPercent });
 }
 
+/** Another name and address, and other money. */
+function moveCompany(company: TestCompany): void {
+  const start: { company: object } = company.as("owner", "base.start");
+  const moved = { name: "Renamed Trading", address: "99 New Street", currency: "EUR" };
+  const { review }: { review: string } = company.as("owner", "base.currencyImpact");
+  company.as("owner", "base.saveCompany", {
+    ...start.company,
+    ...moved,
+    currencyReview: `${review}:EUR`,
+  });
+}
+
 function sentInvoice(company: TestCompany): string {
   const id = draft(company);
   save(company, id, [LINE]);
@@ -81,6 +98,48 @@ const pay = (company: TestCompany, id: string, amountCents: number, paidOn = "20
   company.as("manager", "invoices.recordPayment", { id, amountCents, paidOn, method: "check" });
 
 describe("work is billed once", () => {
+  test("a quote still has its currency when Pipeline is turned off after drafting", () => {
+    const company = testCompany();
+    const ref = `pipeline/${winDeal(company)}`;
+    const id = draft(company, [{ ref }]);
+    company.as("owner", "base.setModule", { id: "pipeline", on: false });
+    moveCompany(company);
+    assert.throws(() => send(company, id), /USD.*EUR.*switch back/);
+    assert.equal(read(company, id).invoice.state, "draft");
+  });
+
+  test("a matching total does not excuse a different paper, even a day later", () => {
+    const company = testCompany();
+    const id = draft(company);
+    save(company, id, [LINE]);
+    const seen = () => {
+      const {
+        review,
+        invoice: { version, balance },
+      } = read(company, id);
+      return { id, review, version, totalCents: balance.totalCents };
+    };
+    const press = (input: object) => company.as("manager", "invoices.sendInvoice", input);
+    for (const change of [
+      () => company.wait(1),
+      () => moveCompany(company),
+      () =>
+        company.as("owner", "base.saveModuleSettings", {
+          id: "invoices",
+          values: { terms: "Pay at the desk", dueDays: 14 },
+        }),
+      () => save(company, id, [{ ...LINE, description: "Parts" }]),
+    ]) {
+      const old = seen();
+      change();
+      assert.equal(old.totalCents, seen().totalCents);
+      assert.throws(() => press(old), /review it again/);
+      assert.equal(read(company, id).invoice.state, "draft");
+    }
+    const latest = seen();
+    press(latest);
+    assert.throws(() => press(latest), /already sent/);
+  });
   test("a draft holds it, so a second draft cannot take it", () => {
     const company = testCompany();
     const ref = `pipeline/${winDeal(company)}`;
@@ -222,6 +281,64 @@ describe("the tax on an invoice", () => {
   });
 });
 
+test("billed hours show the invoice currency even when Invoices is later off", () => {
+  const company = testCompany();
+  const { as, customerId } = company;
+  const values = { hourlyRateCents: 95_00, taxHours: false };
+  as("owner", "base.saveModuleSettings", { id: "time", values });
+  const job = { title: "Lights", customerId, billing: "actual" };
+  const { id: jobId }: { id: string } = as("manager", "base.addJob", job);
+  const hours = { jobId, day: "2026-03-09", hours: 100, note: "Repair" };
+  const { id }: { id: string } = as("field", "time.log", hours);
+  as("manager", "time.approve", { entries: [{ id, version: 1, charge: true }] });
+  send(company, draft(company, [{ ref: `time/${id}` }]));
+  moveCompany(company);
+  for (const on of [true, false]) {
+    if (!on) as("owner", "base.setModule", { id: "invoices", on });
+    const { office }: { office: { billingCurrency: string } } = as("manager", "time.entry", { id });
+    assert.equal(office.billingCurrency, "USD");
+  }
+});
+
+test("a line says the year of its work when that is not the year of the invoice", () => {
+  const company = testCompany();
+  const values = { hourlyRateCents: 95_00, taxHours: false };
+  company.as("owner", "base.saveModuleSettings", { id: "time", values });
+  const job: { id: string } = company.as("manager", "base.addJob", {
+    title: "Fix the lights",
+    customerId: company.customerId,
+    billing: "actual",
+  });
+  const work = (day: string): { ref: string } => {
+    const hours = { jobId: job.id, day, hours: 100, note: "New breaker" };
+    const { id }: { id: string } = company.as("field", "time.log", hours);
+    company.as("manager", "time.approve", { entries: [{ id, version: 1, charge: true }] });
+    return { ref: `time/${id}` };
+  };
+  const linesOf = (id: string) =>
+    read(company, id).invoice.lines.map(({ description }) => description);
+
+  const both = draft(company, [work("2025-12-30"), work("2026-03-09")]);
+  const words = ["Tue, Dec 30, 2025: New breaker", "Mon, Mar 9: New breaker"];
+  assert.deepEqual(linesOf(both), words);
+  send(company, both);
+  assert.deepEqual(linesOf(both), words);
+
+  // Written on the last day of the year, and sent on the first of the next one.
+  company.wait(296);
+  const id = draft(company, [work("2026-12-30")]);
+  assert.deepEqual(linesOf(id), ["Wed, Dec 30: New breaker"]);
+  save(company, id, read(company, id).invoice.lines);
+  company.wait(1);
+  assert.deepEqual(linesOf(id), ["Wed, Dec 30, 2026: New breaker"]);
+  send(company, id);
+  assert.deepEqual(linesOf(id), ["Wed, Dec 30, 2026: New breaker"]);
+  // What was sent never changes, however late it is read.
+  company.wait(400);
+  assert.deepEqual(linesOf(id), ["Wed, Dec 30, 2026: New breaker"]);
+  assert.deepEqual(linesOf(both), words);
+});
+
 describe("a sent invoice", () => {
   test("gets the next number, and a deleted draft leaves no gap", () => {
     const company = testCompany();
@@ -252,6 +369,57 @@ describe("a sent invoice", () => {
     assert.deepEqual(read(company, id).invoice, before);
     // 1.5 hours at 95.00 is 142.50, and 8% of that is 11.40.
     assert.equal(before.balance.totalCents, 15_390);
+  });
+
+  test("keeps the sender and the currency of the day it was sent, and a draft does not", () => {
+    const company = testCompany();
+    const id = sentInvoice(company);
+    const waiting = draft(company);
+    save(company, waiting, [LINE]);
+    const before = read(company, id).invoice;
+    assert.equal(before.fromName, "Test Company");
+    assert.equal(before.currency, "USD");
+    moveCompany(company);
+    assert.deepEqual(read(company, id).invoice, before);
+    const { fromName, fromAddress, currency } = read(company, waiting).invoice;
+    assert.deepEqual(
+      [fromName, fromAddress, currency],
+      ["Renamed Trading", "99 New Street", "EUR"],
+    );
+  });
+
+  test("is paid, listed and added up in its own currency", () => {
+    const company = testCompany();
+    const id = sentInvoice(company);
+    moveCompany(company);
+    save(company, draft(company), [LINE]);
+    sentInvoice(company);
+    sentInvoice(company);
+    assert.throws(() => pay(company, id, 99_999), {
+      fields: { amountCents: "Only $142.50 is still owed." },
+    });
+    pay(company, id, 4_250);
+    const listed: { currency: string }[] = company.as("manager", "invoices.invoices");
+    assert.deepEqual(
+      listed.map(({ currency }) => currency),
+      ["EUR", "EUR", "EUR", "USD"],
+    );
+    const payments: { currency: string }[] = company.as("manager", "invoices.payments");
+    assert.equal(payments[0]?.currency, "USD");
+    const history: { text: string }[] = company.as("manager", "base.history", {
+      ref: `invoices/${id}`,
+    });
+    assert.ok(history.some(({ text }) => text === "Recorded a payment of $42.50"));
+    const today: { figures: { value: { label: string; value: number; currency?: string }[] }[] } =
+      company.as("manager", "base.today");
+    const owed = today.figures
+      .flatMap(({ value }) => value)
+      .filter(({ label }) => label === "Still owed to you")
+      .map(({ value, currency }) => [currency, value]);
+    assert.deepEqual(owed, [
+      ["EUR", 28_500],
+      ["USD", 10_000],
+    ]);
   });
 
   test("cannot be sent empty or for nothing", () => {
@@ -465,12 +633,13 @@ test("the guide counts an invoice as made once it holds the work", () => {
   const { engine, owner } = sampleAt(new Date("2026-03-11T15:00:00Z"));
   const run = <T>(operation: string, input: object = {}): T => {
     const [moduleId = "", name = ""] = operation.split(".");
-    return engine.run(owner, moduleId, name, input) as T;
+    return engine.run(owner, moduleId, name, input, undefined, undefined, "USD") as T;
   };
   const id = "willow-lighting";
   const versionNow = () =>
     run<{ deal: { version: number; customerId: string } }>("pipeline.deal", { id }).deal;
-  run("pipeline.sendQuote", { id, version: versionNow().version });
+  const { review } = run<{ review: string }>("pipeline.deal", { id });
+  run("pipeline.sendQuote", { id, version: versionNow().version, review });
   const { jobId } = run<{ jobId: string }>("pipeline.winDeal", {
     id,
     version: versionNow().version,
@@ -482,7 +651,10 @@ test("the guide counts an invoice as made once it holds the work", () => {
     )?.done;
   run("invoices.addInvoice", { customerId, jobId, work: [] });
   assert.equal(isMade(), false);
-  run("invoices.addInvoice", { customerId, jobId, work: [{ ref: `pipeline/${id}` }] });
+  const { work } = run<{ work: { ref: string; cents: number }[] }>("invoices.work", { customerId });
+  const ref = `pipeline/${id}`;
+  const shownCents = work.find((item) => item.ref === ref)?.cents;
+  run("invoices.addInvoice", { customerId, jobId, work: [{ ref, shownCents }] });
   assert.equal(isMade(), true);
 });
 

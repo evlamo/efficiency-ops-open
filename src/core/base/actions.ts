@@ -1,8 +1,10 @@
+import { changesIn, editLine } from "../changes.ts";
 import type { Ctx, Job, Person } from "../contract.ts";
 import { isTimeZone } from "../days.ts";
-import { check, choice, data, flag, id, list, text, version } from "../fields.ts";
-import { refuse } from "../refusal.ts";
+import { check, choice, data, flag, id, list, optionalText, text, version } from "../fields.ts";
+import { Refusal, refuse } from "../refusal.ts";
 import { ROLE_NAMES } from "../roles.ts";
+import { currencyImpact } from "./currency.ts";
 import { COSTS_REF, costsVersion } from "./queries.ts";
 import { base } from "./schema.ts";
 import {
@@ -59,11 +61,31 @@ function assertNotBilled(ctx: BaseCtx, job: Job): void {
 export const actions = {
   saveCompany: base.action({
     permission: "settings",
-    input: { ...companyInput, version: version() },
-    run(ctx, { version: seen, ...values }) {
+    input: {
+      ...companyInput,
+      version: version(),
+      currencyReview: optionalText("Currency change reviewed"),
+    },
+    run(ctx, { version: seen, currencyReview, ...values }) {
       assertTimeZone(values.timeZone);
+      const from = ctx.company.currency;
+      const to = values.currency;
+      let history = "Changed the company details";
+      if (from !== to) {
+        ctx.tables.company.get("company", seen);
+        const { review } = currencyImpact(ctx);
+        if (review && currencyReview !== `${review}:${to}`) {
+          throw new Refusal(
+            "conflict",
+            "Check which amounts will change currency. Nothing was saved.",
+            {},
+            { isStale: true },
+          );
+        }
+        history += `. Changed currency from ${from} to ${to}. Amounts were not converted`;
+      }
       ctx.tables.company.change("company", values, seen);
-      ctx.history("settings/company", "Changed the company details");
+      ctx.history("settings/company", history);
     },
   }),
 
@@ -88,7 +110,15 @@ export const actions = {
       if (!module) return refuse("missing", "There is no such module.");
       // One page and one history for all modules, so the last line may be about another one.
       if (ctx.tables.modules.get(moduleId).version !== seen) {
-        ctx.outOfDate("settings/modules", `Someone else saved the ${module.name} settings.`);
+        const last = ctx.tables.history.list({ ref: "settings/modules" }).at(-1);
+        const other =
+          last?.personId !== ctx.person.id && last?.text === `Changed the ${module.name} settings`;
+        ctx.outOfDate(
+          "settings/modules",
+          other
+            ? `Someone else saved the ${module.name} settings.`
+            : `Check the ${module.name} settings.`,
+        );
       }
       const settings = check(module.settings, values);
       ctx.tables.modules.change(moduleId, { settings });
@@ -145,8 +175,10 @@ export const actions = {
     permission: "customers",
     input: { ...customerInput, id: id("Customer"), version: version() },
     run(ctx, { id: customerId, version: seen, ...values }) {
+      const before = ctx.tables.customers.get(customerId);
       const customer = ctx.tables.customers.change(customerId, values, seen);
-      ctx.history(`customers/${customerId}`, `Changed the details of ${customer.name}`);
+      const changes = changesIn(customerInput, before, customer);
+      ctx.history(`customers/${customerId}`, editLine(customer.name, changes));
     },
   }),
 
@@ -174,7 +206,10 @@ export const actions = {
       if (before.customerId !== values.customerId) assertNotBilled(ctx, before);
       const customer = ctx.tables.customers.get(values.customerId);
       const job = ctx.tables.jobs.change(jobId, values, seen);
-      ctx.history(`jobs/${jobId}`, `Changed the details of ${job.number}`);
+      const nameOf = (customerId: string) => ctx.tables.customers.get(customerId).name;
+      const words = { title: { label: "Title" }, customerId: { show: nameOf } };
+      const line = editLine(job.number, changesIn(jobInput, before, job, words));
+      ctx.history(`jobs/${jobId}`, line);
       const changes = [
         before.customerId !== job.customerId && `now for ${customer.name}`,
         before.billing !== job.billing && "now billed another way",

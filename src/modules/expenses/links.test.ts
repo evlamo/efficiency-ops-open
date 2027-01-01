@@ -281,7 +281,15 @@ describe("job and customer pages", () => {
 test("the sample shows the numbers of the shared story", () => {
   const { engine } = sampleAt(new Date("2026-03-11T15:00:00Z"));
   const ask = (moduleId: string, name: string, input: object = {}) =>
-    engine.run({ companyId: "sample", personId: "rosa" }, moduleId, name, input) as never;
+    engine.run(
+      { companyId: "sample", personId: "rosa" },
+      moduleId,
+      name,
+      input,
+      undefined,
+      undefined,
+      "USD",
+    ) as never;
 
   const owed: { name: string; totalCents: number }[] = ask("expenses", "toPayBack");
   const toBill = (id: string) => {

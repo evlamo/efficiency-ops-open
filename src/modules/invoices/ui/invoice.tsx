@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { formatDay } from "../../../core/days.ts";
+import { InCurrency } from "../../../web/app-context.ts";
 import {
   ActionButton,
   Badge,
@@ -28,34 +29,36 @@ export function InvoicePage({ id }: PageProps) {
   return <Loaded from={reading}>{(found) => <Invoice {...found} />}</Loaded>;
 }
 
-function Invoice({ invoice, payments, jobs, work }: Found) {
+function Invoice({ invoice, payments, jobs, work, review, blocked }: Found) {
   const { state } = invoice.balance;
-  const { buttons, notes } = useInvoiceSteps({ invoice });
+  const { buttons, notes } = useInvoiceSteps({ invoice, review, blocked });
   return (
-    <Page
-      title={invoice.number || `Invoice for ${invoice.toName}`}
-      back={{ to: "invoices", label: "Invoices" }}
-      state={<Badge tone={STATE_TONES[state]}>{STATES[state]}</Badge>}
-      actions={buttons}
-    >
-      {notes}
-      <Columns
-        side={
-          <>
-            {invoice.state === "sent" && <Payments payments={payments} invoice={invoice} />}
-            {jobs.length > 0 && (
-              <Section title={jobs.length === 1 ? "Job" : "Jobs"}>
-                <RecordRows of={jobs} />
-              </Section>
-            )}
-            <HistoryOf record={`invoices/${invoice.id}`} />
-          </>
-        }
+    <InCurrency value={invoice.currency}>
+      <Page
+        title={invoice.number || `Invoice for ${invoice.toName}`}
+        back={{ to: "invoices", label: "Invoices" }}
+        state={<Badge tone={STATE_TONES[state]}>{STATES[state]}</Badge>}
+        actions={buttons}
       >
-        <InvoicePaper {...invoice} />
-        {work.length > 0 && <MoreWork invoice={invoice} work={work} />}
-      </Columns>
-    </Page>
+        {notes}
+        <Columns
+          side={
+            <>
+              {invoice.state === "sent" && <Payments payments={payments} invoice={invoice} />}
+              {jobs.length > 0 && (
+                <Section title={jobs.length === 1 ? "Job" : "Jobs"}>
+                  <RecordRows of={jobs} />
+                </Section>
+              )}
+              <HistoryOf record={`invoices/${invoice.id}`} />
+            </>
+          }
+        >
+          <InvoicePaper {...invoice} />
+          {work.length > 0 && <MoreWork invoice={invoice} work={work} />}
+        </Columns>
+      </Page>
+    </InCurrency>
   );
 }
 
@@ -75,6 +78,7 @@ function InvoicePaper(invoice: Found["invoice"]) {
         Date: sentOn && formatDay(sentOn, true),
         Due: dueOn && formatDay(dueOn, true),
       }}
+      from={invoice}
       to={{ name: invoice.toName, contact: invoice.toContact, address: invoice.toAddress }}
       about={invoice.note}
       lines={lines}
@@ -91,7 +95,7 @@ function MoreWork({ invoice, work }: { invoice: Found["invoice"]; work: Work[] }
   const add = invoicesApi.useAction("addWork", "Added to the invoice");
   const [ticked, setTicked] = useState<string[]>([]);
   // What was just added, here or by someone else, is no longer offered.
-  const chosen = ticked.filter((ref) => work.some((item) => item.ref === ref));
+  const chosen = ticked.filter((ref) => work.some((item) => item.ref === ref && !item.blocked));
   const { id, version, toName } = invoice;
   return (
     <Section title={`More unbilled work for ${toName}`}>
@@ -99,7 +103,16 @@ function MoreWork({ invoice, work }: { invoice: Found["invoice"]; work: Work[] }
       <ProblemNotice of={[add]} />
       {chosen.length > 0 ? (
         <div>
-          <ActionButton action={add} input={{ id, version, work: chosen.map((ref) => ({ ref })) }}>
+          <ActionButton
+            action={add}
+            input={{
+              id,
+              version,
+              work: work
+                .filter(({ ref }) => chosen.includes(ref))
+                .map(({ ref, cents }) => ({ ref, shownCents: cents })),
+            }}
+          >
             Add to this invoice
           </ActionButton>
         </div>

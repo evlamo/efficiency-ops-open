@@ -157,10 +157,10 @@ export function createDemoClient(): Client {
 
   return {
     demo,
-    async run(moduleId, name, input, receiptKey, shownTo) {
+    async run(moduleId, name, input, receiptKey, shownTo, shownCurrency) {
       const act = () => {
         const who = { companyId: SAMPLE_COMPANY_ID, personId: state.personId };
-        return engine.run(who, moduleId, name, input, receiptKey, shownTo);
+        return engine.run(who, moduleId, name, input, receiptKey, shownTo, shownCurrency);
       };
       if (!receiptKey) return act();
       return change(() => {

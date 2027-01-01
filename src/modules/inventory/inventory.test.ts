@@ -596,6 +596,27 @@ describe("a part", () => {
 });
 
 describe("an order with Approvals on", () => {
+  test("the order and its approval keep the same price and currency", () => {
+    const s = shop();
+    const part = s.addPart();
+    const id = s.order(part);
+    s.decide(true);
+    s.edit(part, { costCents: 11_00 });
+    const start: { company: object } = s.as("owner", "base.start");
+    const { review }: { review: string } = s.as("owner", "base.currencyImpact");
+    assert.ok(review);
+    s.as("owner", "base.saveCompany", {
+      ...start.company,
+      currency: "EUR",
+      currencyReview: `${review}:EUR`,
+    });
+    const order = s.readOrder(id);
+    const requests: { currency: string }[] = s.as("owner", "approvals.requests");
+    assert.equal(order.totalCents, 196_00);
+    assert.equal(order.currency, "USD");
+    assert.equal(requests[0]?.currency, order.currency);
+  });
+
   test("waits for a yes from someone else", () => {
     const s = shop();
     const partId = s.addPart();
@@ -906,7 +927,15 @@ test("no run of uses, undos, counts and receipts takes a count below zero", () =
 test("the sample has the counts, amounts and requests the demo story promises", () => {
   const { engine } = sampleAt(new Date("2026-03-11T15:00:00Z"));
   const as = (personId: string, moduleId: string, name: string, input: object = {}) =>
-    engine.run({ companyId: "sample", personId }, moduleId, name, input) as never;
+    engine.run(
+      { companyId: "sample", personId },
+      moduleId,
+      name,
+      input,
+      undefined,
+      undefined,
+      "USD",
+    ) as never;
 
   const parts: PartView[] = as("dana", "inventory", "parts");
   assert.deepEqual(
@@ -951,7 +980,15 @@ test("the sample has the counts, amounts and requests the demo story promises", 
 test("the demo guide asks for parts once the job exists", () => {
   const { engine } = sampleAt(new Date("2026-03-11T15:00:00Z"));
   const as = (personId: string, moduleId: string, name: string, input: object = {}) =>
-    engine.run({ companyId: "sample", personId }, moduleId, name, input) as never;
+    engine.run(
+      { companyId: "sample", personId },
+      moduleId,
+      name,
+      input,
+      undefined,
+      undefined,
+      "USD",
+    ) as never;
   const step = () => {
     const steps: { text: string; path: string; done: boolean }[] = as("theo", "base", "guide");
     return steps.find(({ text }) => text === "Use parts on the job");
@@ -964,7 +1001,8 @@ test("the demo guide asks for parts once the job exists", () => {
     });
     return page.deal.version;
   };
-  as("rosa", "pipeline", "sendQuote", { id: "willow-lighting", version: version() });
+  const { review }: { review: string } = as("rosa", "pipeline", "deal", { id: "willow-lighting" });
+  as("rosa", "pipeline", "sendQuote", { id: "willow-lighting", version: version(), review });
   const { jobId }: { jobId: string } = as("rosa", "pipeline", "winDeal", {
     id: "willow-lighting",
     version: version(),

@@ -23,6 +23,21 @@ function read(company: TestCompany, role: Role, id: string) {
 }
 
 describe("deciding a request", () => {
+  test("a purchase keeps the currency it was approved in", () => {
+    const company = testCompany();
+    const id = ask(company, "field");
+    const { attention }: { attention: { ref: string; detail: string }[] } = company.as(
+      "owner",
+      "base.today",
+    );
+    const item = attention.find((row) => row.ref === `approvals/${id}`);
+    assert.match(item?.detail ?? "", /Waiting for approval/);
+    decide(company, "owner", id);
+    const start: { company: object } = company.as("owner", "base.start");
+    company.as("owner", "base.saveCompany", { ...start.company, currency: "EUR" });
+    assert.equal(read(company, "owner", id).currency, "USD");
+    assert.equal(read(company, "owner", ask(company, "field")).currency, "EUR");
+  });
   test("shows up for the people who can decide, and only for them", () => {
     const company = testCompany();
     ask(company, "field");

@@ -9,7 +9,7 @@ export interface ChangeLog {
   changes: number;
   historyLines: number;
   /** The first line the action wrote, kept with its receipt. */
-  first?: { ref: string; text: string };
+  first?: { ref: string; text: string; last: string; moduleId?: string; version?: number };
 }
 
 export interface CompanyTable {

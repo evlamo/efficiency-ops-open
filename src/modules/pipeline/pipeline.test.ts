@@ -10,7 +10,11 @@ const LINES = [
 ];
 
 function read(company: TestCompany, id: string) {
-  const result: { deal: Deal; sendStep: string } = company.as("owner", "pipeline.deal", { id });
+  const result: { deal: Deal; sendStep: string; review: string } = company.as(
+    "owner",
+    "pipeline.deal",
+    { id },
+  );
   return result;
 }
 
@@ -58,6 +62,51 @@ describe("a quote", () => {
     const quote = { lines: LINES, discountPercent: 1000, taxPercent: 800 };
     // 59.97 taxed and 142.50 untaxed, less 6.00 and 14.25, plus 8% of 53.97.
     assert.deepEqual(totalOf(quote), { subtotalCents: 18222, taxCents: 432, totalCents: 18654 });
+  });
+
+  test("keeps the sender, the currency and the terms once it is sent, until it is changed", () => {
+    const company = testCompany();
+    const id = addDeal(company);
+    saveQuote(company, id);
+    send(company, id);
+    const before = read(company, id).deal;
+    assert.equal(before.fromName, "Test Company");
+    const start: { company: object } = company.as("owner", "base.start");
+    const moved = { name: "Renamed Trading", currency: "EUR", taxName: "VAT" };
+    company.as("owner", "base.saveCompany", { ...start.company, ...moved });
+    const values = { discountLimit: 1000, quoteDays: 30, quoteTerms: "New terms" };
+    company.as("owner", "base.saveModuleSettings", { id: "pipeline", values });
+    assert.deepEqual(read(company, id).deal, before);
+    const board: { currency: string }[] = company.as("manager", "pipeline.board");
+    assert.equal(board[0]?.currency, "USD");
+    saveQuote(company, id);
+    const { fromName, currency, taxName, terms } = read(company, id).deal;
+    assert.deepEqual(
+      [fromName, currency, taxName, terms],
+      ["Renamed Trading", "EUR", "VAT", "New terms"],
+    );
+  });
+
+  test("a different expiry, terms or recipient needs another look even at the same price", () => {
+    const company = testCompany();
+    const id = addDeal(company);
+    saveQuote(company, id);
+    const press = (review: string) =>
+      company.as("owner", "pipeline.sendQuote", { id, version: 2, review });
+    const first = read(company, id).review;
+    const values = { discountLimit: 1000, quoteDays: 20, quoteTerms: "New terms" };
+    company.as("owner", "base.saveModuleSettings", { id: "pipeline", values });
+    assert.throws(() => press(first), /review it again/);
+    const second = read(company, id).review;
+    company.as("manager", "base.editCustomer", {
+      id: company.customerId,
+      version: 1,
+      name: "Changed",
+    });
+    assert.throws(() => press(second), /review it again/);
+    assert.equal(read(company, id).deal.stage, "new");
+    press(read(company, id).review);
+    assert.equal(read(company, id).deal.toName, "Changed");
   });
 
   test("cannot be sent without lines, or twice", () => {

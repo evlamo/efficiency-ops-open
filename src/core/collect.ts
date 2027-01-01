@@ -63,12 +63,19 @@ export function createCollect(
       return allModules.flatMap((module) => askOne(module, ofJob) ?? []);
     },
 
+    currencyAmounts() {
+      return allModules.flatMap(
+        (module) => askOne(module, (lists, ctx) => lists.currencyAmounts?.(ctx)) ?? [],
+      );
+    },
+
     guide() {
       const steps = askAll((lists, ctx) => lists.guide?.(ctx)).flatMap(({ value }) => value);
       return steps.sort((a, b) => a.order - b.order);
     },
 
     describe: (ref) => describeIn(modulesOn(), ref),
+    currencyOf: (ref) => describeIn(allModules, ref)?.currency,
     titleOf(ref) {
       const record = describeIn(allModules, ref);
       return record?.fullTitle ?? record?.title ?? null;

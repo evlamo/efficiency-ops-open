@@ -31,7 +31,7 @@ export const contractInput = {
     max: 120,
     hint: "1 for monthly, 12 for yearly.",
   }),
-  renewsOn: day("Renews or ends on"),
+  renewsOn: day("Renews or ends on", { yearsAhead: 30 }),
   noticeDays: whole("Days of notice to cancel", { max: 365 }),
   autoRenews: flag("Renews automatically", true),
   howToCancel: longText("How to cancel", {
@@ -41,7 +41,7 @@ export const contractInput = {
 };
 
 export const cancelInput = {
-  endsOn: day("Ends on"),
+  endsOn: day("Ends on", { yearsAhead: 30 }),
   reason: text("Why cancel it?", { max: 300 }),
 };
 

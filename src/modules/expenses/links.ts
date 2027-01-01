@@ -82,6 +82,10 @@ function relatedCosts(ctx: ExpensesCtx, to: RelatedTo): Cost[] {
 }
 
 export const lists: Lists<typeof expenses> = {
+  currencyAmounts: (ctx) =>
+    ctx.tables.costs
+      .list()
+      .map(({ id, amountCents }) => ({ kind: "Expenses", id, cents: amountCents })),
   attention(ctx) {
     const own = declinedOwn(ctx);
     return ctx.can("office") ? [...own, ...toDecide(ctx), ...toPayBack(ctx)] : own;

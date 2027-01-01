@@ -85,11 +85,9 @@ Turning a module off never deletes. Its routes answer 404, its queries are refus
 
 Every table has `company_id, id, version, created_at, updated_at`. The storage given to module code is already limited to one company and offers no way to name another.
 
-- **Core:** company, people, customers, jobs, history (database triggers refuse edits), claims, counters, requests (repeat protection)
-- **Server only, not reachable from module code:** logins (one for each person with access, so one email can be in several companies), sessions, invites
-- **Pipeline:** deals (quote lines inside the row)
-- **Approvals:** requests
-- **Invoices:** invoices (lines inside the row, frozen when sent), payments
+- **Core:** `src/core/base/tables.ts`. Database triggers refuse changes to the history. Receipts are there for repeat protection.
+- **Each module:** the `schema.ts` in its folder. Lines of a quote or an invoice are inside the row.
+- **Server only, not reachable from module code:** logins (one for each person with access, so one email can be in several companies), sessions, sign-in links
 - Money is whole cents. Quantities are whole hundredths. Tax and discounts are whole hundredths of a percent.
 - One rounding rule: each line is rounded half up to a cent, a discount becomes its own negative line, then tax is worked out once on the taxable sum and rounded half up. The total is always the sum of what is printed.
 - Pictures are PNG, JPEG or WebP, checked by content, shrunk in the browser, at most 200 KB. No SVG.

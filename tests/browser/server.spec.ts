@@ -1,11 +1,17 @@
 /* The self-hosted version, from the first start on, as its people use it. */
-import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import { type Running, SERVER, startServer, watch } from "./running.ts";
+import { PASSWORD, type Running, SERVER, setUp, startServer, watch } from "./running.ts";
 
-const PASSWORD = "quiet harbor lamp";
 let folder: string;
 let server: Running;
 
@@ -18,21 +24,28 @@ test.afterEach(async () => {
   rmSync(folder, { recursive: true, force: true });
 });
 
-async function setUp(page: Page): Promise<void> {
-  await page.goto(SERVER);
-  const code = /Setup code: (\S+)/.exec(server.output())?.[1] ?? "";
-  await page.getByLabel("Setup code").fill(code);
-  await page.getByLabel("Company name").fill("Acme Repairs");
-  await page.getByLabel("Your name").fill("Olive Oak");
-  await page.getByLabel("Your email").fill("olive@example.com");
-  await page.getByLabel("Password").fill(PASSWORD);
-  await page.getByRole("button", { name: "Set up" }).click();
-  await expect(page.getByRole("switch", { name: /Pipeline/ })).toBeVisible();
-}
+test("an own install says nothing about the product or where it came from", async ({
+  page,
+  request,
+}) => {
+  const source = await (await request.get(SERVER)).text();
+  expect(source).not.toMatch(/description|og:|open source|github/i);
+  expect((await request.get(`${SERVER}/preview.png`)).status()).toBe(404);
+  await setUp(page, server);
+  await expect(page.getByRole("region", { name: "Demo" })).toHaveCount(0);
+  await expect(page.getByText(/open source|github|free/i)).toHaveCount(0);
+  // Not hidden in the program either.
+  const files = readdirSync("dist/server/assets").filter((name) => name.endsWith(".js"));
+  for (const name of files) {
+    expect(readFileSync(join("dist/server/assets", name), "utf8")).not.toContain(
+      "efficiency-ops-open",
+    );
+  }
+});
 
 test("before the first expense, both lists say what to do next", async ({ page }) => {
   const watched = watch(page);
-  await setUp(page);
+  await setUp(page, server);
   await page.getByRole("switch", { name: /Expenses/ }).click();
   await page.getByRole("link", { name: "Expenses", exact: true }).click();
   const main = page.getByRole("main");
@@ -52,7 +65,7 @@ test("an owner sets up the company, invites someone, and both see their own menu
   await page.goto(SERVER);
   await expect(page.getByRole("heading", { name: "Set up your company" })).toBeVisible();
   await watched.check();
-  await setUp(page);
+  await setUp(page, server);
   const menu = page.getByRole("navigation", { name: "Main" });
   await expect(menu.getByRole("link", { name: "Pipeline" })).toHaveCount(0);
   for (const name of [/Pipeline/, /Approvals/]) await page.getByRole("switch", { name }).click();
@@ -95,7 +108,7 @@ test("an owner sets up the company, invites someone, and both see their own menu
 });
 
 test("signing out and in again, and a password that is wrong", async ({ page }) => {
-  await setUp(page);
+  await setUp(page, server);
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
   await expect(page).toHaveTitle("Sign in - Acme Repairs");
@@ -124,7 +137,7 @@ test("a client brand is on every page before signing in", async ({ page, browser
   await page.goto(SERVER);
   await isBranded(page, "Set up your company");
   await expect(page.getByLabel("Company name")).toHaveValue("Bright Repairs");
-  await setUp(page);
+  await setUp(page, server);
   await page.getByRole("link", { name: "People" }).click();
   await page.getByRole("button", { name: "Add a person" }).click();
   const dialog = page.getByRole("dialog");
@@ -147,7 +160,7 @@ test("a client brand is on every page before signing in", async ({ page, browser
 test("a server that is away says so, keeps what was typed, and adds nothing twice", async ({
   page,
 }) => {
-  await setUp(page);
+  await setUp(page, server);
   await page.getByRole("switch", { name: /Pipeline/ }).click();
   await page.getByRole("link", { name: "Customers" }).click();
   await page.getByRole("link", { name: "Add a customer" }).click();

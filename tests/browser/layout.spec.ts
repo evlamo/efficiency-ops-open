@@ -60,7 +60,11 @@ test("the demo bar is small, and shows every person in full on a phone", async (
   for (const part of [people, ...(await bar.getByRole("button").all())]) {
     await expect(part).toBeInViewport({ ratio: 1 });
   }
-  expect((await bar.boundingBox())?.height).toBeLessThan(52);
+  // Two lines that say what this is, above one row of controls that is less than 52 high.
+  const lines = await bar.getByRole("paragraph").boundingBox();
+  const height = (await bar.boundingBox())?.height ?? 0;
+  expect(lines?.height).toBeLessThan(42);
+  expect(height - (lines?.height ?? 0)).toBeLessThan(52);
   await page.setViewportSize({ width: 1280, height: 860 });
   expect((await bar.boundingBox())?.height).toBeLessThan(36);
 });

@@ -13,10 +13,7 @@ type AnyCtx = Ctx<SchemaFacts>;
 
 const MINE = "You did this in another tab or on another device: ";
 
-/**
- * The one event that also reaches modules that are off. They keep their records, and nothing says
- * afterwards that a job had another customer, so they could not catch up when they come back.
- */
+/** Jobs and released work cannot be reconstructed later by a module that was off. */
 const JOB_NEWS: keyof Events = "job.changed";
 
 export interface Session {
@@ -52,12 +49,10 @@ export function createSession(
   function history(ref: string, text: string): void {
     assertMayWrite(log, "history");
     log.historyLines += 1;
-    log.first ??= { ref, text };
-    rowsOf("base_history").add(
-      newId("history"),
-      { ref, text, personId: who.personId, personName },
-      now,
-    );
+    const id = newId("history");
+    log.first ??= { ref, text, last: id };
+    if (log.first.ref === ref) log.first.last = id;
+    rowsOf("base_history").add(id, { ref, text, personId: who.personId, personName }, now);
   }
 
   /** Who changed the record last and how, if this person may read its history. */
@@ -67,7 +62,9 @@ export function createSession(
     if (!line) return "";
     // "You: Changed it. Nothing was saved." would sound as if it was about the save just refused.
     const isMine = line.personId === who.personId;
-    return `${isMine ? MINE : `${line.personName}: `}${line.text}. `;
+    const text = String(line.text);
+    const summary = text.length > 160 ? `${text.slice(0, 160)}... See History` : text;
+    return `${isMine ? MINE : `${line.personName}: `}${summary}. `;
   }
 
   function outOfDate(ref: string, nowIs?: string): never {
@@ -96,23 +93,36 @@ export function createSession(
   const claimRows = rowsOf("base_claims");
   const claims: Claims = {
     holder: (ref) => (claimRows.find(ref)?.holder as string | undefined) ?? null,
+    line(ref) {
+      const holder = claims.holder(ref);
+      if (!holder) return null;
+      const [moduleId, id] = holder.split("/");
+      const module = modules.find(({ schema }) => schema.id === moduleId);
+      if (!module || !id || !module.lists?.billedLine) return null;
+      const ctx = contextFor(module);
+      return ctx.can("see") ? module.lists.billedLine(ctx, id, ref) : null;
+    },
     take(ref, holder) {
       assertMayWrite(log, "claims");
       const current = claims.holder(ref);
       if (current === holder) return;
       if (current) refuse("conflict", "Some of this work is already on another invoice.");
+      emit("work.taken", { ref });
       claimRows.add(ref, { holder }, now);
     },
     release(holder, refs) {
       assertMayWrite(log, "claims");
       for (const { id } of claimRows.list({ holder })) {
-        if (!refs || refs.includes(id)) claimRows.remove(id);
+        if (refs && !refs.includes(id)) continue;
+        emit("work.released", { ref: id });
+        claimRows.remove(id);
       }
     },
   };
 
   function emit(event: string, payload: unknown): void {
-    for (const module of event === JOB_NEWS ? modules : modulesOn()) {
+    const all = event === JOB_NEWS || event === "work.released";
+    for (const module of all ? modules : modulesOn()) {
       const listeners = (module.on ?? {}) as Record<string, (ctx: AnyCtx, what: unknown) => void>;
       listeners[event]?.(contextFor(module), payload);
     }

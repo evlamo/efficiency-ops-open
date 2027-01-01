@@ -15,12 +15,17 @@ import { paymentInput } from "../schema.ts";
 import { invoicesApi } from "./api.ts";
 import type { Found } from "./invoice.tsx";
 
-type Steps = Pick<Found, "invoice">;
+type Steps = Pick<Found, "invoice" | "review" | "blocked">;
+type InvoiceOnly = Pick<Found, "invoice">;
 
 /** The buttons for the page head, and what to know before pressing them. */
-export function useInvoiceSteps({ invoice }: Steps): { buttons: ReactNode; notes: ReactNode } {
+export function useInvoiceSteps({ invoice, review, blocked }: Steps): {
+  buttons: ReactNode;
+  notes: ReactNode;
+} {
   const send = invoicesApi.useAction("sendInvoice", "Marked as sent");
-  if (invoice.state === "sent") return { buttons: <SentSteps invoice={invoice} />, notes: null };
+  if (invoice.state === "sent")
+    return { buttons: <SentSteps invoice={invoice} />, notes: <ProblemNotice of={[send]} /> };
   if (invoice.state === "void") {
     const isVoid =
       "This invoice is void. The work on it can go on a new invoice. The reason is in the history.";
@@ -32,7 +37,7 @@ export function useInvoiceSteps({ invoice }: Steps): { buttons: ReactNode; notes
   return {
     buttons: (
       <>
-        <ActionButton look="main" action={send} input={{ id, version, totalCents }}>
+        <ActionButton look="main" action={send} input={{ id, version, totalCents, review }}>
           Mark as sent
         </ActionButton>
         <LinkButton to={`invoices/${id}/edit`}>Edit</LinkButton>
@@ -42,16 +47,20 @@ export function useInvoiceSteps({ invoice }: Steps): { buttons: ReactNode; notes
     notes: (
       <>
         <ProblemNotice of={[send]} />
-        <Notice tone="neutral">
-          When you mark it as sent, it gets the next number and is locked. Then print it or save it
-          as a PDF, and send it yourself: this app does not send email.
-        </Notice>
+        {blocked ? (
+          !send.problem && <Notice tone="warn">This draft cannot be sent. {blocked}</Notice>
+        ) : (
+          <Notice tone="neutral">
+            When you mark it as sent, it gets the next number and is locked. Then print it or save
+            it as a PDF, and send it yourself: this app does not send email.
+          </Notice>
+        )}
       </>
     ),
   };
 }
 
-function EmptySteps({ invoice }: Steps) {
+function EmptySteps({ invoice }: InvoiceOnly) {
   return (
     <>
       <LinkButton to={`invoices/${invoice.id}/edit`} look="main">
@@ -62,7 +71,7 @@ function EmptySteps({ invoice }: Steps) {
   );
 }
 
-function DeleteDraft({ invoice: { id, version } }: Steps) {
+function DeleteDraft({ invoice: { id, version } }: InvoiceOnly) {
   const remove = invoicesApi.useAction("deleteDraft", "Draft deleted");
   return (
     <AskButton
@@ -79,7 +88,7 @@ function DeleteDraft({ invoice: { id, version } }: Steps) {
   );
 }
 
-function SentSteps({ invoice: { id, version, balance } }: Steps) {
+function SentSteps({ invoice: { id, version, balance } }: InvoiceOnly) {
   const { today } = useApp();
   const pay = invoicesApi.useAction("recordPayment", "Payment recorded");
   const cancel = invoicesApi.useAction("voidInvoice", "Invoice voided");

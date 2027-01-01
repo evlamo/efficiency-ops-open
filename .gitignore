@@ -1,8 +1,8 @@
 node_modules/
 dist/
-data/
+/data/
 test-results/
 playwright-report/
-.env
+.env*
 .DS_Store
 *.log

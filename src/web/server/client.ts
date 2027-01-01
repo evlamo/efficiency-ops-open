@@ -1,8 +1,9 @@
 /* Talks to src/server. Every question and every change is one POST to /api. */
 import { Refusal, type RefusalAbout, type RefusalKind } from "../../core/refusal.ts";
 import { type Client, Unreachable } from "../client.ts";
-import { sessionEnded } from "../kept.ts";
+import { forgetTyped } from "../kept.ts";
 import { hrefTo } from "../router.ts";
+import { hasSaves } from "../saves.ts";
 
 interface Refused {
   kind?: RefusalKind;
@@ -14,14 +15,21 @@ interface Refused {
 /** What a proxy answers while the server behind it is away. */
 const AWAY = [502, 503, 504];
 
-async function send(address: string, body: object): Promise<unknown> {
+/** Give a silent server a limit. A timed-out save is unanswered, not refused. */
+const PATIENCE_MS = 20_000;
+
+async function send(address: string, body: object, byItself = false): Promise<unknown> {
   let response: Response;
   let answer: unknown;
   try {
     response = await fetch(address, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", ...(byItself && { "x-background": "1" }) },
       body: JSON.stringify(body),
+      signal:
+        byItself || ("receiptKey" in body && body.receiptKey)
+          ? AbortSignal.timeout(PATIENCE_MS)
+          : undefined,
     });
     if (AWAY.includes(response.status)) throw new Unreachable();
     answer = await response.json();
@@ -39,35 +47,35 @@ export function createServerClient(): Client {
     for (const listener of listeners) listener(atOnce);
   };
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") tell();
+    // While a save is open, typing must not delay finding out who came back.
+    if (document.visibilityState === "visible") tell(hasSaves());
   });
   let isSignedIn = true;
 
-  async function run(
-    moduleId: string,
-    name: string,
-    input: unknown,
-    receiptKey?: string,
-    shownTo?: string,
-  ) {
+  async function ask(address: string, body: object, byItself?: boolean) {
     try {
-      const answer = await send(`/api/${moduleId}/${name}`, { input, receiptKey, shownTo });
+      const answer = await send(address, body, byItself);
       isSignedIn = true;
       return answer;
     } catch (error) {
       const ended = error instanceof Refusal && error.kind === "signedOut";
+      if (error instanceof Refusal && error.about.isOtherPerson && address === "/api/receipt/check")
+        tell(true);
       // Once is enough: the gate then asks who is signed in and shows the sign-in page.
       if (ended && isSignedIn) {
         isSignedIn = false;
-        sessionEnded();
         tell(true);
       }
       throw error;
     }
   }
 
+  const run: Client["run"] = (moduleId, name, input, receiptKey, shownTo, shownCurrency) =>
+    ask(`/api/${moduleId}/${name}`, { input, receiptKey, shownTo, shownCurrency });
+
   return {
     run,
+    readByItself: (moduleId, name, input) => ask(`/api/${moduleId}/${name}`, { input }, true),
     onOutsideChange(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -76,6 +84,7 @@ export function createServerClient(): Client {
       async signOut() {
         await run("account", "signOut", {});
         // Loading everything again leaves nothing of this person in memory.
+        forgetTyped();
         window.location.replace(hrefTo(""));
         window.location.reload();
       },

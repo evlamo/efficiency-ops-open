@@ -8,6 +8,10 @@ import { cancelBy, decisionTone, STATE_TONES, yearlyCents } from "./rules.ts";
 import { type renewals, STATES } from "./schema.ts";
 
 export const lists: Lists<typeof renewals> = {
+  currencyAmounts: (ctx) =>
+    ctx.tables.contracts
+      .list()
+      .map(({ id, costCents }) => ({ kind: "Contracts", id, cents: costCents })),
   attention: (ctx) =>
     listContracts(ctx)
       .filter(({ due }) => due)

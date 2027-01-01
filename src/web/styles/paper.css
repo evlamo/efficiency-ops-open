@@ -143,11 +143,11 @@
     min-height: 0;
   }
 
-  .app > main {
+  .app > .workspace {
     padding: 0;
   }
 
-  body :is(.menu.open, .menu, .top-bar, .demo-bar, .said, .skip) {
+  body :is(.save-news, .menu.open, .menu, .top-bar, .demo-bar, .said, .skip) {
     display: none;
   }
 

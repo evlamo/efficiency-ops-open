@@ -5,6 +5,7 @@ import type { Attention, RecordSummary } from "../../core/links.ts";
 import {
   amountOf,
   entriesOfWeek,
+  isFixedPrice,
   maySee,
   rateOf,
   refTo,
@@ -54,6 +55,16 @@ function toApprove(ctx: TimeCtx): Attention[] {
 }
 
 export const lists: Lists<typeof time> = {
+  currencyAmounts(ctx) {
+    return ctx.tables.entries.list({ state: "approved" }).map((entry) => {
+      let kind = "Unbilled time entries";
+      if (ctx.claims.holder(refTo(entry))) kind = "Billed hours";
+      else if (!entry.charge) kind = "Hours not charged";
+      else if (isFixedPrice(ctx, entry)) kind = "Hours on fixed-price jobs";
+      const rate = rateOf(ctx, entry);
+      return { kind, id: entry.id, cents: amountOf(ctx, entry) || rate, rate };
+    });
+  },
   attention: (ctx) => [...sentBackToMe(ctx), ...(ctx.can("approve") ? toApprove(ctx) : [])],
 
   figures(ctx) {
@@ -95,6 +106,7 @@ export const lists: Lists<typeof time> = {
         ref: refTo(entry),
         jobId: entry.jobId,
         description: `${formatDay(entry.day)}: ${entry.note || "Labor"}`,
+        day: entry.day,
         quantity: entry.hours,
         unitCents: rateOf(ctx, entry),
         taxable: ctx.settings.taxHours,
@@ -120,7 +132,21 @@ export const lists: Lists<typeof time> = {
   },
 };
 
+function entryWithoutRate(ctx: TimeCtx, ref: string) {
+  const [module, id] = ref.split("/");
+  const entry = module === "time" && id ? ctx.tables.entries.find(id) : undefined;
+  return entry?.rateCents === null ? entry : undefined;
+}
+
 export const on: Listeners<typeof time> = {
+  // Kept at the moment they are billed, so nothing done to the invoice line changes what the same
+  // hours come to when they are billed again.
+  "work.taken"(ctx, { ref }) {
+    const entry = entryWithoutRate(ctx, ref);
+    if (!entry || ctx.settings.hourlyRateCents <= 0) return;
+    ctx.tables.entries.change(entry.id, { rateCents: ctx.settings.hourlyRateCents });
+    ctx.history(ref, "Kept the hourly rate of the day they were billed");
+  },
   /** Someone else would pay than on the page of whoever approves, so they look at it again. */
   "job.changed"(ctx, { id: jobId, what }) {
     for (const entry of ctx.tables.entries.list({ jobId, state: "waiting" })) {

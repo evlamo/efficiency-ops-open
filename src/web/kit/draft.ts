@@ -76,7 +76,13 @@ interface Merged {
  * Brings a draft up to date with a record that someone else changed. What was typed stays. The
  * other fields take what is saved now, and so does every line and column nobody typed on.
  */
-export function mergeDraft(shape: Shape, from: Draft, typed: Draft, start: object): Merged {
+export function mergeDraft(
+  shape: Shape,
+  from: Draft,
+  typed: Draft,
+  start: object,
+  savedBefore = false,
+): Merged {
   const isSame = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
   const latest = toDraft(shape, start);
   const stored = toInput(shape, latest);
@@ -87,7 +93,7 @@ export function mergeDraft(shape: Shape, from: Draft, typed: Draft, start: objec
   for (const [name, field] of Object.entries(shape)) {
     const isTyped = !isSame(typed[name], from[name]);
     draft[name] = isTyped ? typed[name] : latest[name];
-    const isBoth = isTyped && !isSame(latest[name], from[name]);
+    const isBoth = isTyped && (savedBefore || !isSame(latest[name], from[name]));
     if (!isBoth) continue;
     if (field.kind === "list") {
       const item = field.item ?? {};

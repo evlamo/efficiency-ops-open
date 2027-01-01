@@ -1,5 +1,5 @@
 /* What is true about an invoice. No reading or writing here. */
-import type { Day } from "../../core/days.ts";
+import { type Day, formatDay } from "../../core/days.ts";
 import type { BillableLine, Tone } from "../../core/links.ts";
 import { sum, type Totals, totalsOf } from "../../core/money.ts";
 import type { Invoice, Payment } from "./schema.ts";
@@ -56,8 +56,21 @@ export function workOn(lines: Invoice["lines"]): string[] {
 }
 
 export function toLine({ ref, jobId, ...line }: BillableLine): Invoice["lines"][number] {
-  const { description, quantity, unitCents, taxable, taxPercent = null } = line;
-  return { description, quantity, unitCents, taxable, workRef: ref, jobId, taxPercent };
+  const { description, quantity, unitCents, taxable, taxPercent = null, day = null } = line;
+  return { description, quantity, unitCents, taxable, workRef: ref, jobId, taxPercent, day };
+}
+
+/** "Tue, Dec 30: Labor" says its year too when the invoice is of another one. */
+export function withYear<L extends { description: string; day?: Day | null }>(
+  line: L,
+  invoiceDay: Day,
+): L {
+  const { description, day } = line;
+  if (!day || day.slice(0, 4) === invoiceDay.slice(0, 4)) return line;
+  const short = formatDay(day);
+  if (!description.startsWith(`${short}:`)) return line;
+  const rest = description.slice(short.length);
+  return { ...line, description: `${short}, ${day.slice(0, 4)}${rest}` };
 }
 
 /**

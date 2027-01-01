@@ -104,8 +104,16 @@ function Entry({ entry, office }: Found) {
               "Approved by": office?.approvedByName ?? "",
               Amount: office?.billing ? (
                 <>
-                  <Money cents={office.billing.amountCents} />, at{" "}
-                  <Money cents={office.billing.rateCents} /> per hour
+                  <Money cents={office.billing.amountCents} currency={office.billingCurrency} />
+                  {office.billing.rateCents === null ? (
+                    ", as changed on the invoice"
+                  ) : (
+                    <>
+                      , at{" "}
+                      <Money cents={office.billing.rateCents} currency={office.billingCurrency} />{" "}
+                      per hour
+                    </>
+                  )}
                 </>
               ) : null,
               Invoice: office?.invoice ? (

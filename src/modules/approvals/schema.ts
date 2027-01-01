@@ -1,3 +1,4 @@
+import { CURRENCIES } from "../../core/base/tables.ts";
 import { type Ctx, defineSchema, type RowOf } from "../../core/contract.ts";
 import {
   choice,
@@ -50,6 +51,7 @@ export const approvals = defineSchema({
   tables: {
     requests: {
       ...requestInput,
+      currency: choice("Currency", CURRENCIES, "USD"),
       kind: text("Type"),
       sums: list("How it adds up", sum),
       /** The record this is about, or null when a person asked directly. */

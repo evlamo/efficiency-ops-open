@@ -1,6 +1,6 @@
 # Efficiency Ops
 
-Business tools for small service companies, such as electricians, HVAC, landscapers and cleaners. Turn on only the parts you need, and they work together: a won deal becomes a job, the hours on that job go onto the invoice, and nothing is typed twice.
+Business tools for small service companies, such as electricians, HVAC, landscapers and cleaners. Turn on only the parts you need. A won deal becomes a job. Bill the agreed price in the currency of the quote, or bill for hours and parts on a time and materials job.
 
 Free, MIT licensed, and it runs on your own computer. There is no account to create with us, and no tracking.
 
@@ -23,7 +23,7 @@ Each one can be turned off without losing its records. Every guide takes a few m
 | [Inventory](src/modules/inventory/README.md)   | Parts, what is running low, and what was used on which job        | [Guide](docs/try/inventory.md)  |
 | [Renewals](src/modules/renewals/README.md)     | Your own subscriptions and contracts, with the last day to cancel | [Guide](docs/try/renewals.md)   |
 
-A Today page and a history of every change are always there. Customers and jobs come with the modules that use them. There are three roles: owner, office manager and field worker. Field workers see their work without your prices.
+A Today page is always there, and so is a history of who changed what. For customer, job and contract details edited since 0.1.1, you can read both the old and new values. Older entries may be shorter. Customers and jobs come with the modules that use them. There are three roles: owner, office manager and field worker. Field workers see their work without your prices.
 
 ## Run it for your company
 
@@ -60,6 +60,7 @@ A module is one folder, plus a guide and a line in one test. [Adding a module](d
 - **No security professional has reviewed it.** Keep it on a private network or VPN rather than the open internet.
 - It sends no email. You print an invoice or save it as a PDF, and send it yourself.
 - It does not do payroll, tax filing, card payments or bookkeeping.
+- One currency at a time. Changing it in Settings changes the sign, not the number. Check the amounts shown before you confirm, especially work you have not billed. Sent quotes and invoices keep their currency.
 - Backups are not automatic. [Set one up](docs/self-hosting.md#backups).
 - It is tested in Chromium on a Mac. Safari, Firefox, Windows, Linux and real phones have not been tried.
 

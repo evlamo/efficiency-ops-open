@@ -15,6 +15,7 @@ import {
   whole,
 } from "../../core/fields.ts";
 import { invoiceLine } from "../../core/lines.ts";
+import { senderFields } from "../../core/sender.ts";
 
 export const METHODS = {
   transfer: "Bank transfer",
@@ -36,6 +37,8 @@ const savedLine = {
   ...draftLine,
   /** The rate the customer accepted on a quote. Null when the rate of the day counts. */
   taxPercent: optional(percent("Tax rate on the quote")),
+  /** The day the description starts with, when it was offered with one. */
+  day: optional(day("Day of the work")),
 } as const;
 
 export const draftInput = {
@@ -48,7 +51,7 @@ export const saveDraftInput = { ...draftInput, id: id("Invoice"), version: versi
 
 export const paymentInput = {
   amountCents: money("Amount", { min: 1 }),
-  paidOn: day("Paid on"),
+  paidOn: day("Paid on", { yearsBack: 1 }),
   method: choice("Payment method", METHODS, "transfer"),
   note: optionalText("Reference", { hint: "For example, a check number." }),
 };
@@ -89,6 +92,7 @@ export const invoices = defineSchema({
       taxName: text("Tax name"),
       taxPercent: percent("Tax rate"),
       terms: longText("How to pay"),
+      ...senderFields,
     },
     /** Payments are never changed. Undoing one adds a second one with the opposite amount. */
     payments: {

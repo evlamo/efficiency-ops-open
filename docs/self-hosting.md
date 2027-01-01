@@ -35,7 +35,7 @@ A forgotten password works the same way: make a new link. If the owner forgot th
 npm run reset-link -- owner@example.com
 ```
 
-Turning off someone's access signs them out right away.
+Turning off someone's access signs them out right away, and a sign-in link they have not used yet stops working.
 
 ## Let other computers reach it
 

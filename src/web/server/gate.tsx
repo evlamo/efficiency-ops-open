@@ -4,7 +4,6 @@ import type { AccountState } from "../../core/account.ts";
 import { App } from "../app.tsx";
 import { applyBrand } from "../brand.ts";
 import { useReading } from "../data.tsx";
-import { sessionEnded, sessionOf } from "../kept.ts";
 import { Loaded } from "../kit/index.ts";
 import { useRoute } from "../router.ts";
 import { JoinPage } from "./join.tsx";
@@ -20,8 +19,6 @@ export function Gate() {
   useEffect(() => {
     if (!data) return;
     if (data.brand) applyBrand(data.brand);
-    if (data.personId) sessionOf(data.personId);
-    else sessionEnded();
     setState(data);
   }, [data]);
 
